@@ -1,4 +1,4 @@
-# Sustainable Recommendation System (v2)
+# Sustainable Recommendation System 
 
 This repository implements a modular, multi‑agent sustainable recommendation system that follows the architecture and development plan described in the accompanying `Architecture et plan de développement` document. The system is organised into layers and agents that cooperate via a common orchestrator to collect user data, compute ecological footprint, retrieve contextual knowledge, generate recommendations, enforce ethical policies, provide explanations and motivation, and (optionally) learn from user feedback.
 
