@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+rag/chroma_store/
 
 # Virtual env
 .venv/

@@ -1,0 +1,21 @@
+Mobility sustainability guidance:
+Public transport, walking, and cycling usually create lower per-person emissions than private car travel. Recommendations should stay realistic for the user's health, safety, commute distance, and local infrastructure.
+
+Weather-aware mobility guidance:
+During heavy rain or storms, biking and walking may become impractical or unsafe. In those situations, public transport, ride sharing, or combining trips can be better alternatives than recommending cycling.
+
+Rural transport guidance:
+In rural or low-density areas, public transport may be limited or unavailable. Recommendations should acknowledge local access constraints and suggest carpooling, trip consolidation, or partial shifts toward lower-emission habits when full replacement is unrealistic.
+
+Household energy sustainability guidance:
+Reducing unnecessary electricity use, improving appliance efficiency, and shifting to renewable electricity where available can lower household emissions without requiring major lifestyle disruption.
+
+Digital sustainability guidance:
+Streaming at HD instead of 4K can reduce data transfer and data-center energy demand while preserving a good user experience. Recommendations should balance environmental impact with user comfort and actual needs.
+
+Accessibility and fairness guidance:
+Sustainability advice must respect accessibility needs, disability-related mobility constraints, and user safety. Recommendations should avoid one-size-fits-all prescriptions and explain tradeoffs clearly.
+
+Explainability guidance:
+Good sustainability recommendations should cite the user's current behavior, the relevant external conditions, and trusted background knowledge so the person understands why the advice fits their situation.
+

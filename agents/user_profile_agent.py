@@ -1,27 +1,11 @@
-"""
-User Profile Agent
+"""User profile agent backed by the MCP facade."""
 
-This agent retrieves and (in a real system) could update user profiles. It
-serves as a thin wrapper around the MCP tool `get_user_profile` to maintain
-a consistent agent interface.
-"""
+from typing import Any, Dict
 
-from typing import Dict, Any
-from mcp_server.tools import get_user_profile
+from mcp_server.server import mcp_normalize_user_profile
 
 
-def user_profile_agent(profile_id: str) -> Dict[str, Any]:
-    """
-    Retrieve a user profile by ID.
+def user_profile_agent(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate and normalize a user-provided profile through MCP."""
 
-    Parameters
-    ----------
-    profile_id : str
-        The identifier of the user profile to retrieve.
-
-    Returns
-    -------
-    dict
-        A dictionary representing the user's profile.
-    """
-    return get_user_profile(profile_id)
+    return mcp_normalize_user_profile(profile)

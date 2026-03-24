@@ -49,7 +49,7 @@ SCHEMA_DESCRIPTION = """
 The system operates on the following structured objects:
 
 Input:
-    - profile_id (str): Identifier of the user profile
+    - profile (dict): User-provided profile with keys such as transport, location, commute_distance_km, streaming, energy_use, and mobility_aid
     - context (str): Domain for the recommendation ('mobility', 'energy', 'digital', etc.)
 
 Intermediate data:

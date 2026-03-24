@@ -14,13 +14,13 @@ The script can be run from the project root:
 import os
 import sys
 import json
-from typing import List, Dict
+from typing import Any, Dict, List
 
 
-def load_scenarios(path: str) -> List[Dict[str, str]]:
+def load_scenarios(path: str) -> List[Dict[str, Any]]:
     """
     Load scenarios from a JSON file.
-    Each scenario contains a 'profile_id' and a 'context'.
+    Each scenario contains a 'profile' object and a 'context'.
     """
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
@@ -42,9 +42,9 @@ def main() -> None:
     ethical_warnings = 0
 
     for scenario in scenarios:
-        profile_id = scenario["profile_id"]
+        profile = scenario["profile"]
         context = scenario["context"]
-        result = run_pipeline(profile_id, context)
+        result = run_pipeline(profile, context)
         # Sustainability score from recommendation
         sustainability = result["recommendation"].get("sustainability_score", 0.0)
         total_sustainability += sustainability

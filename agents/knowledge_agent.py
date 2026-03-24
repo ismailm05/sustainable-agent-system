@@ -1,26 +1,12 @@
-"""
-Knowledge Agent
+"""Knowledge agent backed by the MCP facade and RAG retrieval."""
 
-This agent retrieves contextual sustainability knowledge for a given context.
-It wraps the MCP tool `get_knowledge` and could be extended to perform
-complex retrievals using RAG techniques.
-"""
+from typing import Any, Dict
 
-from mcp_server.tools import get_knowledge
+from mcp_server.server import mcp_get_knowledge
 
 
-def knowledge_agent(context: str) -> str:
-    """
-    Retrieve contextual knowledge for the given context.
+def knowledge_agent(context: str, profile: Dict[str, Any] | None = None) -> str:
+    """Retrieve contextual sustainability knowledge through MCP."""
 
-    Parameters
-    ----------
-    context : str
-        The high‑level domain ('mobility', 'energy', 'digital', etc.).
+    return mcp_get_knowledge(context, profile=profile)
 
-    Returns
-    -------
-    str
-        An informative string with sustainability facts relevant to the context.
-    """
-    return get_knowledge(context)

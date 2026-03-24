@@ -1,27 +1,12 @@
-"""
-Footprint Agent
+"""Footprint agent backed by the MCP facade."""
 
-This agent computes the carbon footprint of a user profile. It uses the
-`compute_footprint` tool from the MCP server to estimate emissions by category
-and returns a dictionary with per‑category and total values.
-"""
+from typing import Any, Dict
 
-from typing import Dict, Any
-from mcp_server.tools import compute_footprint
+from mcp_server.server import mcp_compute_footprint
 
 
 def footprint_agent(profile: Dict[str, Any]) -> Dict[str, float]:
-    """
-    Compute the carbon footprint for a given user profile.
+    """Compute the carbon footprint for a given user profile through MCP."""
 
-    Parameters
-    ----------
-    profile : dict
-        The user profile information.
+    return mcp_compute_footprint(profile)
 
-    Returns
-    -------
-    dict
-        A dictionary with keys 'transport', 'energy', 'digital' and 'total'.
-    """
-    return compute_footprint(profile)
