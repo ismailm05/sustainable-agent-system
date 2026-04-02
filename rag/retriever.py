@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 
 DEFAULT_COLLECTION = "sustainability_knowledge"
@@ -22,6 +23,7 @@ class RetrievedDocument:
     document_id: str
     content: str
     distance: float
+    metadata: Dict[str, str] | None = None
 
 
 class SustainabilityRetriever:
@@ -30,12 +32,16 @@ class SustainabilityRetriever:
     def __init__(
         self,
         knowledge_base_path: str | Path | None = None,
+        structured_knowledge_path: str | Path | None = None,
         persist_directory: str | Path | None = None,
         embedding_model_name: str = DEFAULT_MODEL,
         collection_name: str = DEFAULT_COLLECTION,
     ) -> None:
         base_dir = Path(__file__).resolve().parent
         self.knowledge_base_path = Path(knowledge_base_path or base_dir / "knowledge_base.txt")
+        self.structured_knowledge_path = Path(
+            structured_knowledge_path or base_dir / "knowledge_chunks.jsonl"
+        )
         self.persist_directory = Path(persist_directory or base_dir / "chroma_store")
         self.embedding_model_name = embedding_model_name
         self.collection_name = collection_name
@@ -67,11 +73,47 @@ class SustainabilityRetriever:
         return collection
 
     def _seed_collection(self, collection) -> None:
+        records = self._load_records()
+        chunks = [record["content"] for record in records]
+        ids = [record["id"] for record in records]
+        metadatas = [record["metadata"] for record in records]
+        collection.add(ids=ids, documents=chunks, metadatas=metadatas)
+
+    def _load_records(self) -> List[Dict[str, Dict[str, str] | str]]:
+        if self.structured_knowledge_path.exists():
+            records: List[Dict[str, Dict[str, str] | str]] = []
+            for line in self.structured_knowledge_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                records.append(
+                    {
+                        "id": str(record["id"]),
+                        "content": str(record["content"]),
+                        "metadata": {
+                            "source": str(record.get("source", "curated_corpus")),
+                            "title": str(record.get("title", record["id"])),
+                            "domain": str(record.get("domain", "general")),
+                        },
+                    }
+                )
+            if records:
+                return records
+
         raw_text = self.knowledge_base_path.read_text(encoding="utf-8")
         chunks = [chunk.strip() for chunk in raw_text.split("\n\n") if chunk.strip()]
-        ids = [f"doc-{index}" for index, _ in enumerate(chunks, start=1)]
-        metadatas = [{"source": str(self.knowledge_base_path.name)} for _ in chunks]
-        collection.add(ids=ids, documents=chunks, metadatas=metadatas)
+        return [
+            {
+                "id": f"doc-{index}",
+                "content": chunk,
+                "metadata": {
+                    "source": str(self.knowledge_base_path.name),
+                    "title": f"knowledge-chunk-{index}",
+                    "domain": "general",
+                },
+            }
+            for index, chunk in enumerate(chunks, start=1)
+        ]
 
     @property
     def collection(self):
@@ -86,11 +128,13 @@ class SustainabilityRetriever:
         documents = result.get("documents", [[]])[0]
         ids = result.get("ids", [[]])[0]
         distances = result.get("distances", [[]])[0]
+        metadatas = result.get("metadatas", [[]])[0]
         return [
             RetrievedDocument(
                 document_id=doc_id,
                 content=document,
                 distance=float(distance),
+                metadata=metadata if isinstance(metadata, dict) else None,
             )
-            for doc_id, document, distance in zip(ids, documents, distances)
+            for doc_id, document, distance, metadata in zip(ids, documents, distances, metadatas)
         ]
