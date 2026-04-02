@@ -13,7 +13,7 @@ class EthicalAgent(BaseLLMAgent):
 
     agent_name = "ethical_agent"
     objective = "critique and, if needed, revise the recommendation"
-    max_steps = 4
+    max_steps = 2
 
     def system_prompt(self) -> str:
         return ethical_system_prompt(render_tool_catalog(self.available_tools))
@@ -24,78 +24,43 @@ class EthicalAgent(BaseLLMAgent):
         state: Dict[str, Any],
         history: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        recommendation = task["recommendation"]
-        profile = task["profile"]
-        context = task["context"]
-        understood_input = task.get("understood_input", {})
-        chosen_evidence = task.get("chosen_evidence", {})
+        """Emergency-only error handling; no strategy or planning lives here."""
 
-        if not state.get("ethical_tool_result"):
+        del history
+        current_assessment = state.get("revised_ethical_tool_result") or state.get("ethical_tool_result")
+        current_recommendation = state.get("working_recommendation") or task.get("recommendation", {})
+
+        if current_assessment:
+            severity = current_assessment.get("severity", 0)
+            try:
+                severity = max(0, min(2, int(severity)))
+            except (TypeError, ValueError):
+                severity = 0
             return {
-                "thought": "I should assess the draft before approving it.",
-                "tool_calls": [
-                    {
-                        "name": "assess_ethics",
-                        "arguments": {
-                            "recommendation": recommendation,
-                            "profile": profile,
-                            "context": context,
-                        },
-                    }
-                ],
-                "final": None,
+                "thought": "The controller failed, but an ethical assessment already exists in shared state.",
+                "observation_summary": "A usable ethics payload is already available.",
+                "missing_information": [],
+                "decision": "Return the safest already-available ethical assessment.",
+                "tool_calls": [],
+                "final": {
+                    "approved": current_assessment.get("approved", severity == 0),
+                    "severity": severity,
+                    "issues": current_assessment.get("issues", []),
+                    "ethical_analysis": current_assessment.get("ethical_analysis", ""),
+                    "final_recommendation": current_recommendation,
+                    "confidence": current_assessment.get("confidence", 0.0),
+                },
+                "confidence": current_assessment.get("confidence", 0.0),
             }
-
-        ethics = state["ethical_tool_result"]
-        final_recommendation = recommendation
-        if ethics.get("severity", 0) > 0 and not state.get("revised_recommendation"):
-            return {
-                "thought": "The recommendation needs revision to address ethical issues.",
-                "tool_calls": [
-                    {
-                        "name": "revise_recommendation",
-                        "arguments": {
-                            "recommendation": recommendation,
-                            "ethical_feedback": ethics,
-                            "profile": profile,
-                            "context": context,
-                        },
-                    }
-                ],
-                "final": None,
-            }
-
-        if state.get("revised_recommendation"):
-            if not state.get("revised_ethical_tool_result"):
-                return {
-                    "thought": "I should reassess the revised recommendation before finalizing the ethical decision.",
-                    "tool_calls": [
-                        {
-                            "name": "assess_ethics",
-                            "arguments": {
-                                "recommendation": state["revised_recommendation"],
-                                "profile": profile,
-                                "context": context,
-                            },
-                        }
-                    ],
-                    "final": None,
-                }
-            final_recommendation = state["revised_recommendation"]
-            ethics = dict(state.get("revised_ethical_tool_result", ethics))
-            ethics["approved"] = ethics.get("severity", 0) < 2
 
         return {
-            "thought": "I can finalize the ethical assessment.",
+            "thought": "The controller failed and no safe ethical assessment already exists.",
+            "observation_summary": "The safety layer is avoiding new critique planning inside fallback_step.",
+            "missing_information": ["ethical assessment"],
+            "decision": "Do not invent a recovery workflow here; allow terminal fallback to report the gap.",
             "tool_calls": [],
-            "final": {
-                "approved": ethics.get("approved", True),
-                "severity": ethics.get("severity", 0),
-                "issues": ethics.get("issues", []),
-                "ethical_analysis": ethics.get("ethical_analysis", ""),
-                "final_recommendation": final_recommendation,
-                "confidence": 0.82 if ethics.get("severity", 0) == 0 else 0.74,
-            },
+            "final": None,
+            "confidence": 0.0,
         }
 
     def terminal_fallback(
@@ -104,19 +69,31 @@ class EthicalAgent(BaseLLMAgent):
         state: Dict[str, Any],
         history: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        ethics = state.get(
-            "ethical_tool_result",
-            {"approved": True, "severity": 0, "issues": [], "ethical_analysis": "Fallback approval."},
-        )
+        """Return an honest contract-safe placeholder when the controller cannot conclude."""
+
+        del history
+        current_assessment = state.get("revised_ethical_tool_result") or state.get("ethical_tool_result", {})
+        issues = current_assessment.get("issues", [])
+        if not isinstance(issues, list):
+            issues = []
+        try:
+            severity = max(0, min(2, int(current_assessment.get("severity", 1) or 1)))
+        except (TypeError, ValueError):
+            severity = 1
         return {
-            "approved": ethics.get("approved", True),
-            "severity": ethics.get("severity", 0),
-            "issues": ethics.get("issues", []),
-            "ethical_analysis": ethics.get("ethical_analysis", ""),
-            "final_recommendation": state.get("revised_recommendation") or task["recommendation"],
-            "confidence": 0.7,
-            "uncertainty_reason": "The ethical agent returned a fallback assessment after exhausting its reasoning budget.",
-            "memory_influence": "Memory influence was limited to the context already available in shared state.",
+            "approved": bool(current_assessment.get("approved", False)),
+            "severity": severity,
+            "issues": [str(item) for item in issues] or ["Ethical review remained incomplete."],
+            "ethical_analysis": str(
+                current_assessment.get(
+                    "ethical_analysis",
+                    "The ethical controller did not reach a reliable conclusion before the safety layer exhausted its step budget.",
+                )
+            ).strip(),
+            "final_recommendation": state.get("working_recommendation") or task.get("recommendation", {}),
+            "confidence": float(current_assessment.get("confidence", 0.0) or 0.0),
+            "uncertainty_reason": "The ethical controller did not produce a reliable final assessment within its step budget.",
+            "memory_influence": "Memory influence was limited to whatever context had already been loaded into shared state.",
         }
 
     def sanitize_final_payload(
@@ -128,7 +105,7 @@ class EthicalAgent(BaseLLMAgent):
         payload = payload or {}
         final_recommendation = payload.get("final_recommendation")
         if not isinstance(final_recommendation, dict):
-            final_recommendation = state.get("revised_recommendation") or task.get("recommendation", {})
+            final_recommendation = state.get("working_recommendation") or task.get("recommendation", {})
         issues = payload.get("issues", [])
         if not isinstance(issues, list):
             issues = []
@@ -156,7 +133,7 @@ class EthicalAgent(BaseLLMAgent):
                 payload.get(
                     "memory_influence",
                     "Long-term memory informed the proportionality review."
-                    if state.get("long_term_memory", {}).get("items")
+                    if (state.get("long_term_memory") or {}).get("items")
                     else "Long-term memory had limited influence on the ethical review.",
                 )
             ).strip(),
@@ -168,6 +145,7 @@ class EthicalAgent(BaseLLMAgent):
         task: Dict[str, Any],
         state: Dict[str, Any],
     ) -> bool:
+        del task, state
         final_recommendation = payload.get("final_recommendation", {})
         return (
             isinstance(final_recommendation, dict)

@@ -32,6 +32,7 @@ class AgentTrace:
     agent_name: str
     objective: str
     reasoning: List[str] = field(default_factory=list)
+    step_history: List[Dict[str, Any]] = field(default_factory=list)
     tool_calls: List[ToolCallRecord] = field(default_factory=list)
     confidence: float = 0.0
     uncertainty_reason: str = ""
@@ -73,10 +74,15 @@ class OrchestratorDecision:
 
     plan: List[str] = field(default_factory=list)
     current_step: str = ""
+    observation_summary: str = ""
+    known_information: List[str] = field(default_factory=list)
+    missing_information: List[str] = field(default_factory=list)
     next_action: NextAction = "finish"
     target: str = "none"
     input: Dict[str, Any] = field(default_factory=dict)
     reason: str = ""
+    alternatives_considered: List[str] = field(default_factory=list)
+    plan_change_summary: str = ""
     confidence: float = 0.0
     uncertainty_reason: str = ""
     memory_influence: str = ""
@@ -104,8 +110,9 @@ class SessionState:
     knowledge_source_details: List[Dict[str, Any]] = field(default_factory=list)
     tool_results: List[Dict[str, Any]] = field(default_factory=list)
     knowledge_items: List[Dict[str, Any]] = field(default_factory=list)
-    recommendation_initial: Dict[str, Any] = field(default_factory=dict)
-    recommendation_final: Dict[str, Any] = field(default_factory=dict)
+    candidate_options: Dict[str, Any] = field(default_factory=dict)
+    working_recommendation: Dict[str, Any] = field(default_factory=dict)
+    evidence_bundle: Dict[str, Any] = field(default_factory=dict)
     ethical_tool_result: Dict[str, Any] = field(default_factory=dict)
     revised_recommendation: Dict[str, Any] = field(default_factory=dict)
     ethical_assessment: Optional[EthicalAssessment] = None
@@ -138,8 +145,7 @@ class PipelineResult:
     parsed_input: Dict[str, Any]
     footprint: Dict[str, Any]
     external_context: Dict[str, Any]
-    recommendation_initial: Dict[str, Any]
-    recommendation_final: Dict[str, Any]
+    working_recommendation: Dict[str, Any]
     ethical_assessment: Dict[str, Any]
     explainability: Dict[str, Any]
     agent_traces: List[Dict[str, Any]]

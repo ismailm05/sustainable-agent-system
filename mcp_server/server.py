@@ -65,16 +65,34 @@ def build_default_registry() -> MCPToolRegistry:
             tags=["rag", "knowledge"],
         ),
         MCPTool(
+            name="retrieve_knowledge",
+            description="Retrieve context-filtered sustainability knowledge only, without drafting or refining a recommendation.",
+            handler=tools.retrieve_knowledge,
+            tags=["rag", "knowledge"],
+        ),
+        MCPTool(
             name="get_public_web_summary",
             description="Fetch a short public web summary for a sustainability topic, with local fallbacks when offline.",
             handler=tools.get_public_web_summary,
             tags=["web", "knowledge", "external"],
         ),
         MCPTool(
-            name="generate_recommendation",
-            description="Generate a structured sustainability recommendation using RAG, external context, and the local LLM.",
-            handler=tools.generate_recommendation,
-            tags=["recommendation", "llm"],
+            name="evaluate_options",
+            description="Evaluate candidate sustainability actions from the available evidence without drafting the final recommendation text.",
+            handler=tools.evaluate_options,
+            tags=["recommendation", "analysis"],
+        ),
+        MCPTool(
+            name="generate_draft",
+            description="Turn an already-selected sustainability option into a structured recommendation draft.",
+            handler=tools.generate_draft,
+            tags=["recommendation", "drafting", "llm"],
+        ),
+        MCPTool(
+            name="refine_recommendation",
+            description="Finalize and enrich a recommendation draft with deterministic safety checks, scoring, and metadata.",
+            handler=tools.refine_recommendation,
+            tags=["recommendation", "revision", "validation"],
         ),
         MCPTool(
             name="estimate_co2_savings",

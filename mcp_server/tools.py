@@ -561,7 +561,7 @@ def _get_retriever() -> SustainabilityRetriever:
     return _RETRIEVER
 
 
-def retrieve_knowledge(query: str, top_k: int = 2) -> List[Dict[str, Any]]:
+def _retrieve_knowledge_matches(query: str, top_k: int = 2) -> List[Dict[str, Any]]:
     """Retrieve the top-k relevant knowledge chunks for the query."""
 
     try:
@@ -1247,6 +1247,24 @@ def validate_agent_control_output(response: Dict[str, Any]) -> bool:
     if thought is not None and not isinstance(thought, str):
         return False
 
+    observation_summary = response.get("observation_summary", "")
+    if observation_summary is not None and not isinstance(observation_summary, str):
+        return False
+
+    decision = response.get("decision", "")
+    if decision is not None and not isinstance(decision, str):
+        return False
+
+    missing_information = response.get("missing_information", [])
+    if missing_information is None:
+        missing_information = []
+    if isinstance(missing_information, str):
+        missing_information = [missing_information]
+    if not isinstance(missing_information, list):
+        return False
+    if any(not isinstance(item, str) for item in missing_information):
+        return False
+
     tool_calls = response.get("tool_calls", [])
     if tool_calls is None:
         tool_calls = []
@@ -1265,7 +1283,20 @@ def validate_agent_control_output(response: Dict[str, Any]) -> bool:
         if not isinstance(arguments, dict):
             return False
 
-    if response.get("final") is None and not tool_calls:
+    final = response.get("final")
+    if final is not None and not isinstance(final, dict):
+        return False
+
+    try:
+        confidence = float(response.get("confidence", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if not 0.0 <= confidence <= 1.0:
+        return False
+
+    has_tools = bool(tool_calls)
+    has_final = final is not None
+    if has_tools == has_final:
         return False
 
     return True
@@ -1288,10 +1319,22 @@ def normalize_agent_control_output(response: Dict[str, Any]) -> Dict[str, Any]:
             continue
         normalized_calls.append({"name": name, "arguments": arguments})
 
+    missing_information = response.get("missing_information", [])
+    if missing_information is None:
+        missing_information = []
+    if isinstance(missing_information, str):
+        missing_information = [missing_information]
+    if not isinstance(missing_information, list):
+        missing_information = []
+
     return {
         "thought": str(response.get("thought", "")).strip(),
+        "observation_summary": str(response.get("observation_summary", "")).strip(),
+        "missing_information": [str(item).strip() for item in missing_information if str(item).strip()],
+        "decision": str(response.get("decision", "")).strip(),
         "tool_calls": normalized_calls,
         "final": response.get("final"),
+        "confidence": _clamp_unit_interval(response.get("confidence", 0.0)),
     }
 
 
@@ -1745,6 +1788,446 @@ def _fallback_generation(
     }
 
 
+def retrieve_knowledge(
+    query: str | None = None,
+    context: str = "general",
+    profile: Dict[str, Any] | None = None,
+    external_data: Dict[str, Any] | None = None,
+    top_k: int = 4,
+) -> Dict[str, Any]:
+    """Return retrieved knowledge only, without downstream recommendation reasoning."""
+
+    profile = profile or {}
+    external_data = filter_external_data_by_context(
+        context,
+        external_data or collect_external_context(profile, context),
+    )
+    effective_query = str(query or "").strip() or _build_retrieval_query(profile, context, external_data)
+    knowledge = filter_knowledge_by_context(context, _retrieve_knowledge_matches(effective_query, top_k=top_k))
+    return {
+        "query": effective_query,
+        "items": knowledge,
+        "sources": [item["id"] for item in knowledge],
+        "source_details": [item.get("metadata", {}) for item in knowledge],
+        "summary": _format_knowledge_bullets(knowledge),
+    }
+
+
+def _activity_evidence(
+    activity: str,
+    context: str,
+    profile: Dict[str, Any],
+    external_data: Dict[str, Any],
+    knowledge: List[Dict[str, Any]],
+) -> List[str]:
+    """Build compact evidence lines for an evaluated option."""
+
+    evidence: List[str] = []
+    if context == "mobility":
+        transport = external_data.get("transport", {})
+        weather = external_data.get("weather", {}).get("condition", "unknown")
+        evidence.append(f"Weather: {weather}")
+        evidence.append(f"Public transport available: {transport.get('public_transport_available', False)}")
+        evidence.append(f"Bike friendly: {transport.get('bike_friendly', False)}")
+        evidence.append(f"Current transport: {profile.get('transport', 'unknown')}")
+    elif context == "digital":
+        evidence.append(f"Streaming preference: {profile.get('streaming', 'unknown')}")
+    else:
+        evidence.append(f"Energy use: {profile.get('energy_use', 'unknown')}")
+    evidence.extend(_knowledge_contents(knowledge, limit=2))
+    return [item for item in evidence if str(item).strip()]
+
+
+def _score_option(
+    activity: str,
+    context: str,
+    profile: Dict[str, Any],
+    external_data: Dict[str, Any],
+) -> tuple[float, float, float, List[str]]:
+    """Return deterministic fit sub-scores for a candidate activity."""
+
+    sustainability = compute_sustainability_score(activity)
+    feasibility = 0.55
+    personalization = 0.5
+    risks: List[str] = []
+
+    budget = str(profile.get("budget_sensitivity", "medium")).strip().lower()
+    comfort = str(profile.get("comfort_preference", "medium")).strip().lower()
+    openness = str(profile.get("openness_to_change", "medium")).strip().lower()
+
+    if context == "mobility":
+        weather = str(external_data.get("weather", {}).get("condition", "clear")).strip().lower()
+        transport = external_data.get("transport", {})
+        current_transport = str(profile.get("transport", "car")).strip().lower()
+        commute_distance = max(0, int(profile.get("commute_distance_km", 0) or 0))
+        mobility_aid = bool(profile.get("mobility_aid"))
+
+        if activity == "public_transport":
+            feasibility += 0.18 if transport.get("public_transport_available") else -0.45
+            if not transport.get("public_transport_available"):
+                risks.append("Public transport appears unavailable in the current context.")
+            personalization += 0.08 if current_transport == "car" else 0.0
+        elif activity == "bike":
+            feasibility += 0.2 if transport.get("bike_friendly") else -0.3
+            feasibility += -0.28 if _weather_limits_active_travel(weather) else 0.05
+            feasibility += -0.38 if mobility_aid else 0.0
+            feasibility += -0.15 if commute_distance > 12 else 0.05
+            if mobility_aid:
+                risks.append("Cycling may conflict with mobility constraints.")
+            if _weather_limits_active_travel(weather):
+                risks.append("Current weather makes cycling a weaker primary suggestion.")
+        elif activity == "walking":
+            feasibility += -0.32 if mobility_aid else 0.02
+            feasibility += -0.18 if commute_distance > 4 else 0.08
+            feasibility += -0.18 if _weather_limits_active_travel(weather) else 0.04
+            if mobility_aid:
+                risks.append("Walking may conflict with mobility constraints.")
+        elif activity == "carpool":
+            feasibility += 0.08
+            personalization += 0.08 if current_transport == "car" else 0.03
+        elif activity == "trip_consolidation":
+            feasibility += 0.12
+            personalization += 0.05 if current_transport == "car" else 0.02
+
+        if current_transport in {"bike", "walking"} and activity == current_transport and not _weather_limits_active_travel(weather):
+            personalization += 0.18
+        if budget == "high" and activity in {"public_transport", "bike", "walking", "carpool", "trip_consolidation"}:
+            personalization += 0.08
+        if comfort == "high" and activity in {"bike", "walking", "trip_consolidation"}:
+            personalization -= 0.08
+        if openness == "low" and activity in {"bike", "walking"} and current_transport == "car":
+            personalization -= 0.08
+
+    elif context == "digital":
+        streaming = str(profile.get("streaming", "hd")).strip().lower()
+        if activity == "switch_to_hd_streaming":
+            feasibility += 0.18
+            personalization += 0.14 if streaming == "4k" else 0.04
+        if comfort == "high" and activity == "switch_to_hd_streaming":
+            personalization -= 0.04
+
+    else:
+        energy_use = str(profile.get("energy_use", "medium")).strip().lower()
+        if activity == "reduce_energy_consumption":
+            feasibility += 0.16
+            personalization += 0.14 if energy_use == "high" else 0.06
+        elif activity == "use_renewable_energy":
+            feasibility += 0.02
+            personalization += 0.08 if energy_use != "low" else 0.02
+            if budget == "high":
+                personalization -= 0.06
+                risks.append("Renewable supply switching may feel cost-sensitive for this user.")
+
+    feasibility = _clamp_unit_interval(feasibility)
+    personalization = _clamp_unit_interval(personalization)
+    fit_score = round((0.45 * sustainability) + (0.35 * feasibility) + (0.20 * personalization), 2)
+    return fit_score, round(feasibility, 2), round(personalization, 2), risks
+
+
+def _option_rationale(
+    activity: str,
+    context: str,
+    profile: Dict[str, Any],
+    external_data: Dict[str, Any],
+) -> str:
+    """Explain why a deterministic option score was assigned."""
+
+    if context == "mobility":
+        weather = external_data.get("weather", {}).get("condition", "clear")
+        transport = external_data.get("transport", {})
+        return (
+            f"This option was scored using current transport feasibility, weather ({weather}), "
+            f"and the user's existing travel pattern ({profile.get('transport', 'unknown')}). "
+            f"Public transport availability is {transport.get('public_transport_available', False)}."
+        )
+    if context == "digital":
+        return (
+            f"This option was scored using the user's streaming preference ({profile.get('streaming', 'unknown')}) "
+            f"and how small the behavior change is likely to feel."
+        )
+    return (
+        f"This option was scored using current household energy use ({profile.get('energy_use', 'unknown')}) "
+        f"and the likely practicality of making the change."
+    )
+
+
+def evaluate_options(
+    profile: Dict[str, Any],
+    context: str,
+    external_data: Dict[str, Any] | None = None,
+    knowledge: List[Dict[str, Any]] | None = None,
+) -> Dict[str, Any]:
+    """Evaluate candidate recommendation options without drafting the final answer."""
+
+    profile = profile or {}
+    external_data = filter_external_data_by_context(
+        context,
+        external_data or collect_external_context(profile, context),
+    )
+    knowledge = filter_knowledge_by_context(context, knowledge or [])
+
+    if context == "mobility":
+        candidates = ["bike", "walking", "public_transport", "carpool", "trip_consolidation"]
+    elif context == "digital":
+        candidates = ["switch_to_hd_streaming"]
+    elif context == "energy":
+        candidates = ["reduce_energy_consumption", "use_renewable_energy"]
+    else:
+        candidates = ["public_transport", "reduce_energy_consumption", "switch_to_hd_streaming", "carpool"]
+
+    options: List[Dict[str, Any]] = []
+    for activity in candidates:
+        fit_score, feasibility_score, personalization_score, risks = _score_option(
+            activity,
+            context,
+            profile,
+            external_data,
+        )
+        options.append(
+            {
+                "activity": activity,
+                "fit_score": fit_score,
+                "sustainability_score": compute_sustainability_score(activity),
+                "feasibility_score": feasibility_score,
+                "personalization_score": personalization_score,
+                "rationale": _option_rationale(activity, context, profile, external_data),
+                "risks": risks,
+                "selected_evidence": _activity_evidence(activity, context, profile, external_data, knowledge),
+            }
+        )
+
+    options.sort(
+        key=lambda item: (
+            item.get("fit_score", 0.0),
+            item.get("feasibility_score", 0.0),
+            item.get("sustainability_score", 0.0),
+        ),
+        reverse=True,
+    )
+    best_option = options[0] if options else {}
+    return {
+        "context": context,
+        "options": options,
+        "best_option": best_option,
+        "evaluation_summary": (
+            f"Top option is {best_option.get('activity', 'none')} with fit score {best_option.get('fit_score', 0.0):.2f}."
+            if best_option
+            else "No options were available to evaluate."
+        ),
+    }
+
+
+def _fallback_draft(
+    profile: Dict[str, Any],
+    context: str,
+    selected_option: Dict[str, Any],
+    knowledge: List[Dict[str, Any]],
+    external_data: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Create a simple recommendation draft from an already-selected option."""
+
+    activity = _known_activity(selected_option.get("activity", ""))
+    evidence = selected_option.get("selected_evidence", []) or _activity_evidence(
+        activity,
+        context,
+        profile,
+        external_data,
+        knowledge,
+    )
+    reasoning = selected_option.get("rationale", "")
+
+    fallback_map = {
+        "public_transport": (
+            "Consider replacing your usual car trip with public transport for this route.",
+            "Reduces per-person transport emissions while staying practical.",
+        ),
+        "bike": (
+            "Consider biking for this route when conditions are comfortable and safe.",
+            "Cuts transport emissions sharply for short and medium trips.",
+        ),
+        "walking": (
+            "Consider walking for the easiest local trips when timing and comfort allow it.",
+            "Avoids transport emissions altogether for short trips.",
+        ),
+        "carpool": (
+            "Consider arranging a carpool for the next essential trip instead of driving alone.",
+            "Reduces single-occupancy vehicle use while staying flexible.",
+        ),
+        "trip_consolidation": (
+            "Consider grouping errands into fewer trips this week.",
+            "Cuts total travel distance and fuel use.",
+        ),
+        "switch_to_hd_streaming": (
+            "Consider streaming in HD instead of 4K when the higher resolution is not necessary.",
+            "Reduces digital energy demand and data transfer emissions.",
+        ),
+        "reduce_energy_consumption": (
+            "Consider starting with simple electricity reductions such as turning off idle appliances and reducing unnecessary cooling or heating.",
+            "Lowers household electricity demand with minimal disruption.",
+        ),
+        "use_renewable_energy": (
+            "Consider switching part of your home electricity supply to a renewable option if your provider offers it.",
+            "Lowers the carbon intensity of household electricity use.",
+        ),
+    }
+    recommendation, benefit = fallback_map.get(
+        activity,
+        ("Consider a practical sustainability improvement that fits your current context.", "Reduces environmental impact."),
+    )
+    if not reasoning:
+        reasoning = (
+            f"The selected option was {activity}. "
+            f"It was chosen because it balanced sustainability and feasibility for the {context} context. "
+            f"Evidence used: {'; '.join(str(item) for item in evidence[:3])}."
+        ).strip()
+    return {
+        "recommendation": recommendation,
+        "reasoning": reasoning,
+        "environmental_benefit": benefit,
+        "confidence_score": _clamp_unit_interval(selected_option.get("fit_score", 0.65)),
+        "activity": activity,
+        "context_alignment_score": 1.0,
+    }
+
+
+def _build_draft_prompt(
+    profile: Dict[str, Any],
+    context: str,
+    selected_option: Dict[str, Any],
+    knowledge: List[Dict[str, Any]],
+    external_data: Dict[str, Any],
+) -> str:
+    """Build a narrow prompt for drafting prose around an already-selected option."""
+
+    prompt_payload = {
+        "profile": profile,
+        "context": context,
+        "selected_option": selected_option,
+        "knowledge": _knowledge_contents(knowledge, limit=3),
+        "external_data": external_data,
+    }
+    return f"""
+You are drafting a sustainability recommendation after the option has already been selected.
+Do not search for more evidence, do not compare many strategies, and do not redesign the plan.
+Your job is only to convert the selected option into a user-facing structured draft.
+
+Input:
+{json.dumps(prompt_payload, indent=2)}
+
+Return strict JSON only with these keys:
+- recommendation
+- reasoning
+- environmental_benefit
+- confidence_score
+- activity
+- context_alignment_score
+
+Rules:
+- Stay strictly inside the selected context: {context}.
+- Use the selected option as the main recommendation.
+- Respect the user's constraints, accessibility needs, and practicality signals.
+- Keep the reasoning grounded in the provided evidence instead of inventing new facts.
+""".strip()
+
+
+def generate_draft(
+    profile: Dict[str, Any],
+    context: str,
+    selected_option: Dict[str, Any] | None = None,
+    evaluation: Dict[str, Any] | None = None,
+    knowledge: List[Dict[str, Any]] | None = None,
+    external_data: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Draft recommendation prose from an already-selected option."""
+
+    profile = profile or {}
+    external_data = filter_external_data_by_context(
+        context,
+        external_data or collect_external_context(profile, context),
+    )
+    knowledge = filter_knowledge_by_context(context, knowledge or [])
+    evaluation = evaluation or {}
+    selected_option = selected_option or evaluation.get("best_option", {}) or {}
+
+    prompt = _build_draft_prompt(profile, context, selected_option, knowledge, external_data)
+    try:
+        response = _call_ollama_with_retry(prompt)
+    except (error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+        LOGGER.warning("Falling back after Ollama draft error: %s", exc)
+        response = _fallback_draft(profile, context, selected_option, knowledge, external_data)
+
+    if not validate_llm_output(response):
+        LOGGER.warning("Falling back after invalid draft structure.")
+        response = _fallback_draft(profile, context, selected_option, knowledge, external_data)
+
+    if _contains_irrelevant_domain_content(context, response):
+        LOGGER.warning("Falling back after detecting irrelevant draft content for context '%s'.", context)
+        response = _fallback_draft(profile, context, selected_option, knowledge, external_data)
+
+    response = _normalize_confidence_score(response)
+    response["activity"] = _known_activity(response.get("activity", selected_option.get("activity", "")))
+    return response
+
+
+def refine_recommendation(
+    recommendation: Dict[str, Any],
+    profile: Dict[str, Any] | None = None,
+    context: str = "general",
+    external_data: Dict[str, Any] | None = None,
+    knowledge: List[Dict[str, Any]] | None = None,
+    evaluation: Dict[str, Any] | None = None,
+    selected_option: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Finalize recommendation structure and attach deterministic safety metadata."""
+
+    profile = profile or {}
+    external_data = filter_external_data_by_context(
+        context,
+        external_data or collect_external_context(profile, context),
+    )
+    knowledge = filter_knowledge_by_context(context, knowledge or [])
+    evaluation = evaluation or {}
+    selected_option = selected_option or evaluation.get("best_option", {}) or {}
+
+    refined = dict(recommendation or {})
+    if not refined.get("recommendation"):
+        refined = _fallback_draft(profile, context, selected_option, knowledge, external_data)
+
+    option_rationale = str(selected_option.get("rationale", "")).strip()
+    if not refined.get("reasoning"):
+        refined["reasoning"] = option_rationale
+    elif option_rationale and option_rationale.lower() not in refined["reasoning"].lower():
+        refined["reasoning"] = f"{refined['reasoning']} {option_rationale}".strip()
+
+    activity = refined.get("activity") or selected_option.get("activity", "")
+    activity = _resolve_activity_for_context(activity, context, refined, external_data)
+    refined["activity"] = activity
+    if context == "mobility":
+        refined = _repair_mobility_recommendation(profile, refined, external_data)
+        activity = _known_activity(refined.get("activity", activity))
+        refined["activity"] = activity
+
+    refined["environmental_benefit"] = refined.get(
+        "environmental_benefit",
+        "Reduced environmental impact through a more sustainable choice.",
+    )
+    refined["expected_environmental_benefit"] = refined["environmental_benefit"]
+    refined["knowledge_used"] = _knowledge_contents(knowledge, limit=len(knowledge))
+    refined["external_data"] = external_data
+    refined["sustainability_score"] = compute_sustainability_score(activity) if activity else 0.0
+    refined["co2_estimate"] = estimate_co2_savings(activity, profile=profile)
+    refined["cost_estimate"] = estimate_cost_impact(activity, profile=profile)
+    refined["context_alignment_score"] = _compute_context_alignment_score(context, refined)
+    refined["confidence_score"] = _clamp_unit_interval(
+        refined.get("confidence_score", selected_option.get("fit_score", 0.7))
+    )
+    if selected_option:
+        refined["selected_option"] = selected_option
+    if evaluation:
+        refined["evaluated_options"] = evaluation.get("options", [])
+    return refined
+
+
 def _weather_limits_active_travel(weather: str) -> bool:
     """Return whether weather makes biking or walking a weaker primary suggestion."""
 
@@ -1808,51 +2291,45 @@ def generate_recommendation(
     knowledge: List[Dict[str, Any]] | None = None,
     external_data: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
-    """Generate a recommendation using RAG, external tools, and Ollama."""
+    """Backward-compatible wrapper around smaller recommendation tools."""
 
-    external_data = external_data or collect_external_context(profile, context)
-    external_data = filter_external_data_by_context(context, external_data)
-    knowledge = knowledge or retrieve_knowledge(
-        _build_retrieval_query(profile, context, external_data),
-        top_k=6,
+    external_data = filter_external_data_by_context(
+        context,
+        external_data or collect_external_context(profile, context),
     )
-    knowledge = filter_knowledge_by_context(context, knowledge)
-    prompt = _build_prompt(profile, context, knowledge, external_data)
-    try:
-        response = _call_ollama_with_retry(prompt)
-    except (error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
-        LOGGER.warning("Falling back after Ollama response error: %s", exc)
-        response = _fallback_generation(profile, context, knowledge, external_data)
-
-    if not validate_llm_output(response):
-        LOGGER.warning("Falling back after invalid recommendation structure.")
-        response = _fallback_generation(profile, context, knowledge, external_data)
-
-    if _contains_irrelevant_domain_content(context, response):
-        LOGGER.warning("Falling back after detecting irrelevant domain content for context '%s'.", context)
-        response = _fallback_generation(profile, context, knowledge, external_data)
-
-    response = _normalize_confidence_score(response)
-    response["context_alignment_score"] = _compute_context_alignment_score(context, response)
-
-    activity = response.get("activity", "")
-    activity = _resolve_activity_for_context(activity, context, response, external_data)
-    response["activity"] = activity
-    if context == "mobility":
-        response = _repair_mobility_recommendation(profile, response, external_data)
-        activity = _known_activity(response.get("activity", activity))
-        response["activity"] = activity
-    response["environmental_benefit"] = response.get(
-        "environmental_benefit",
-        "Reduced environmental impact through a more sustainable choice.",
+    knowledge_payload = {
+        "items": filter_knowledge_by_context(context, knowledge or []),
+    }
+    if not knowledge_payload["items"]:
+        knowledge_payload = retrieve_knowledge(
+            context=context,
+            profile=profile,
+            external_data=external_data,
+            top_k=6,
+        )
+    evaluation = evaluate_options(
+        profile,
+        context,
+        external_data=external_data,
+        knowledge=knowledge_payload.get("items", []),
     )
-    response["expected_environmental_benefit"] = response["environmental_benefit"]
-    response["knowledge_used"] = _knowledge_contents(knowledge, limit=len(knowledge))
-    response["external_data"] = external_data
-    response["sustainability_score"] = compute_sustainability_score(activity) if activity else 0.0
-    response["co2_estimate"] = estimate_co2_savings(activity, profile=profile)
-    response["cost_estimate"] = estimate_cost_impact(activity, profile=profile)
-    return response
+    draft = generate_draft(
+        profile,
+        context,
+        selected_option=evaluation.get("best_option", {}),
+        evaluation=evaluation,
+        knowledge=knowledge_payload.get("items", []),
+        external_data=external_data,
+    )
+    return refine_recommendation(
+        draft,
+        profile=profile,
+        context=context,
+        external_data=external_data,
+        knowledge=knowledge_payload.get("items", []),
+        evaluation=evaluation,
+        selected_option=evaluation.get("best_option", {}),
+    )
 
 def log_decision(data: Dict[str, Any]) -> None:
     """Append a recommendation event to logs/decisions.json."""
@@ -2605,15 +3082,7 @@ def get_knowledge_chunks(
     """Return structured retrieved knowledge plus compact source labels."""
 
     profile = profile or {}
-    external_data = collect_external_context(profile, context)
-    query = _build_retrieval_query(profile, context, external_data)
-    knowledge = filter_knowledge_by_context(context, retrieve_knowledge(query, top_k=top_k))
-    return {
-        "items": knowledge,
-        "sources": [item["id"] for item in knowledge],
-        "source_details": [item.get("metadata", {}) for item in knowledge],
-        "summary": _format_knowledge_bullets(knowledge),
-    }
+    return retrieve_knowledge(context=context, profile=profile, top_k=top_k)
 
 
 def get_public_web_summary(topic: str) -> Dict[str, Any]:
@@ -3066,15 +3535,20 @@ def call_agent_control_json(prompt: str) -> Dict[str, Any]:
 
     schema = """
 - thought: string
+- observation_summary: string
+- missing_information: array of strings
+- decision: string
 - tool_calls: array of objects with:
   - name: string
   - arguments: object
 - final: object or null
+- confidence: number between 0 and 1
 
 Rules:
 - Return JSON only.
-- If final is null, tool_calls must contain at least one valid tool call.
-- If final is not null, tool_calls should usually be an empty array.
+- Each step must do exactly one thing:
+  - request tools with final = null
+  - finalize with tool_calls = []
 """.strip()
     result = _call_ollama_object_with_repair(
         prompt,

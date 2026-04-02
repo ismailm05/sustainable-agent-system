@@ -48,6 +48,9 @@ class ExplainabilityAgent(BaseLLMAgent):
         state: Dict[str, Any],
         history: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
+        """Emergency-only error handling; no strategy or planning lives here."""
+
+        del history
         recommendation = task.get("recommendation") or {}
         ethics = task["ethics"]
         footprint = task["footprint"]
@@ -55,61 +58,32 @@ class ExplainabilityAgent(BaseLLMAgent):
         chosen_evidence = task.get("chosen_evidence", {})
         tools_used = [item["tool_name"] for item in state.get("tool_results", []) if item.get("success")]
         llm_explanation = state.get("llm_explanation", {})
-        if not llm_explanation:
-            return {
-                "thought": "I should try a dedicated LLM explanation pass before using a template summary.",
-                "tool_calls": [
-                    {
-                        "name": "llm_generate_explanation",
-                        "arguments": {
-                            "recommendation": recommendation,
-                            "ethics": ethics,
-                            "footprint": footprint,
-                            "tool_names": tools_used,
-                            "understood_input": understood_input,
-                            "chosen_evidence": chosen_evidence,
-                        },
-                    }
-                ],
-                "final": None,
-            }
 
         if llm_explanation.get("success") and llm_explanation.get("user_explanation"):
             return {
-                "thought": "The LLM explanation is good enough to use directly.",
+                "thought": "The controller failed, but a usable explanation payload already exists in shared state.",
+                "observation_summary": "A prior explanation result is already available.",
+                "missing_information": [],
+                "decision": "Return the safest already-available explainability output.",
                 "tool_calls": [],
                 "final": {
                     "user_explanation": llm_explanation.get("user_explanation", ""),
                     "technical_trace": llm_explanation.get("technical_trace", ""),
                     "tools_used": tools_used,
                     "justification": llm_explanation.get("justification", recommendation.get("reasoning", "")),
-                    "confidence": llm_explanation.get("confidence", 0.82),
+                    "confidence": llm_explanation.get("confidence", 0.0),
                 },
+                "confidence": llm_explanation.get("confidence", 0.0),
             }
 
-        user_explanation = (
-            f"{recommendation.get('recommendation', '')} "
-            f"This fits your {task['context']} situation, keeps practicality in mind, and can improve on your current footprint of {footprint.get('total', 0.0):.1f}. "
-            f"Estimated CO2 savings are about {recommendation.get('co2_estimate', {}).get('estimated_co2_savings_kg_per_week', 0.0):.2f} kg per week."
-        ).strip()
-        technical_trace = (
-            f"Parsed input confidence={state.get('parsed_input', {}).get('confidence', 0.0):.2f}; "
-            f"tools used={', '.join(tools_used) or 'none'}; "
-            f"ethical severity={ethics.get('severity', 0)}; "
-            f"sustainability score={recommendation.get('sustainability_score', 0.0):.2f}; "
-            f"estimated monthly cost delta={recommendation.get('cost_estimate', {}).get('estimated_monthly_cost_delta', 0)}."
-        )
-        justification = recommendation.get("reasoning", "")
         return {
-            "thought": "I can now synthesize the explanation and trace.",
+            "thought": "The controller failed and no safe explainability payload already exists.",
+            "observation_summary": "The safety layer is avoiding new explanation planning inside fallback_step.",
+            "missing_information": ["explainability payload"],
+            "decision": "Do not invent a recovery workflow here; allow terminal fallback to report the limitation.",
             "tool_calls": [],
-            "final": {
-                "user_explanation": user_explanation,
-                "technical_trace": technical_trace,
-                "tools_used": tools_used,
-                "justification": justification,
-                "confidence": 0.8,
-            },
+            "final": None,
+            "confidence": 0.0,
         }
 
     def terminal_fallback(
@@ -118,16 +92,29 @@ class ExplainabilityAgent(BaseLLMAgent):
         state: Dict[str, Any],
         history: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
+        """Template-only safety fallback when controller-led explanation never stabilizes."""
+
+        del history
         tools_used = [item["tool_name"] for item in state.get("tool_results", []) if item.get("success")]
         recommendation = task.get("recommendation") or {}
+        footprint = task.get("footprint", {})
+        ethics = task.get("ethics", {})
         return {
-            "user_explanation": recommendation.get("recommendation", ""),
-            "technical_trace": f"Fallback trace with tools used: {', '.join(tools_used)}.",
+            "user_explanation": (
+                f"{recommendation.get('recommendation', '')} "
+                f"This recommendation fits the {task.get('context', 'current')} context, stays practical for the user profile on record, "
+                f"and aims to improve the current footprint estimate of {footprint.get('total', 0.0):.1f}."
+            ).strip(),
+            "technical_trace": (
+                f"Fallback trace with tools used: {', '.join(tools_used) or 'none'}; "
+                f"ethical severity={ethics.get('severity', 0)}; "
+                f"estimated weekly CO2 savings={recommendation.get('co2_estimate', {}).get('estimated_co2_savings_kg_per_week', 0.0):.2f} kg."
+            ).strip(),
             "tools_used": tools_used,
             "justification": recommendation.get("reasoning", ""),
-            "confidence": 0.7,
-            "uncertainty_reason": "The explainability agent used a fallback summary because richer explanation synthesis was unavailable.",
-            "memory_influence": "Memory influence was limited to what had already shaped the recommendation.",
+            "confidence": 0.55,
+            "uncertainty_reason": "The explainability controller did not stabilize on a richer explanation before the safety layer exhausted its step budget.",
+            "memory_influence": "Memory influence was limited to whatever personalization had already been baked into the recommendation.",
         }
 
     def sanitize_final_payload(
@@ -159,7 +146,7 @@ class ExplainabilityAgent(BaseLLMAgent):
                 payload.get(
                     "memory_influence",
                     "The explanation highlights how memory shaped personalization."
-                    if state.get("long_term_memory", {}).get("items")
+                    if (state.get("long_term_memory") or {}).get("items")
                     else "Long-term memory had limited influence on the explanation text.",
                 )
             ).strip(),
@@ -171,6 +158,7 @@ class ExplainabilityAgent(BaseLLMAgent):
         task: Dict[str, Any],
         state: Dict[str, Any],
     ) -> bool:
+        del task, state
         technical_trace = self._normalize_trace_text(payload.get("technical_trace", ""))
         return bool(
             str(payload.get("user_explanation", "")).strip()

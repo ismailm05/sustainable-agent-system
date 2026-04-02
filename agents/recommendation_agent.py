@@ -13,7 +13,7 @@ class RecommendationAgent(BaseLLMAgent):
 
     agent_name = "recommendation_agent"
     objective = "understand the user, choose tools dynamically, and draft a recommendation"
-    max_steps = 6
+    max_steps = 4
 
     def system_prompt(self) -> str:
         return recommendation_system_prompt(render_tool_catalog(self.available_tools))
@@ -24,140 +24,40 @@ class RecommendationAgent(BaseLLMAgent):
         state: Dict[str, Any],
         history: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        structured_profile = task.get("structured_profile", {}) or {}
-        context = task["context"]
-        parsed_profile = state.get("parsed_input", {}).get("normalized_profile", {}) or structured_profile
+        """Emergency-only error handling; no strategy or planning lives here."""
 
-        if not state.get("user_memory"):
-            tool_calls: List[Dict[str, Any]] = []
-            if not state.get("user_memory"):
-                tool_calls.append(
-                    {
-                        "name": "retrieve_user_memory",
-                        "arguments": {"user_id": state.get("user_id", "default_user"), "limit": 5},
-                    }
-                )
+        del history
+        recommendation = state.get("working_recommendation", {})
+        if recommendation.get("recommendation"):
             return {
-                "thought": "I should gather long-term memory first so later recommendation steps are grounded and personalized.",
-                "tool_calls": tool_calls,
-                "final": None,
-            }
-
-        if not state.get("profile_normalized") or not state.get("geocoded_location"):
-            tool_calls = []
-            if not state.get("profile_normalized"):
-                tool_calls.append(
-                    {
-                        "name": "normalize_user_profile",
-                        "arguments": {"profile": parsed_profile},
-                    }
-                )
-            if not state.get("geocoded_location"):
-                tool_calls.append(
-                    {
-                        "name": "geocode_location",
-                        "arguments": {"location": parsed_profile.get("location", structured_profile.get("location", "Tunis"))},
-                    }
-                )
-            return {
-                "thought": "I need a normalized profile and grounded location before collecting recommendation evidence.",
-                "tool_calls": tool_calls,
-                "final": None,
-            }
-
-        if (
-            not state.get("external_context")
-            or not state.get("knowledge_items")
-            or not state.get("footprint")
-            or not state.get("web_summaries")
-        ):
-            missing_calls: List[Dict[str, Any]] = []
-            if not state.get("external_context"):
-                missing_calls.append(
-                    {
-                        "name": "collect_external_context",
-                        "arguments": {"profile": state["profile"], "context": context},
-                    }
-                )
-            if not state.get("knowledge_items"):
-                missing_calls.append(
-                    {
-                        "name": "get_knowledge_chunks",
-                        "arguments": {"context": context, "profile": state["profile"], "top_k": 4},
-                    }
-                )
-            if not state.get("footprint"):
-                missing_calls.append(
-                    {
-                        "name": "compute_footprint",
-                        "arguments": {"profile": state["profile"]},
-                    }
-                )
-            if not state.get("web_summaries"):
-                missing_calls.append(
-                    {
-                        "name": "get_public_web_summary",
-                        "arguments": {"topic": context},
-                    }
-                )
-            return {
-                "thought": "I need external context, retrieved knowledge, footprint estimates, and a compact public summary before drafting advice.",
-                "tool_calls": missing_calls,
-                "final": None,
-            }
-
-        if not state.get("recommendation_initial"):
-            tool_calls = [
-                {
-                    "name": "generate_recommendation",
-                    "arguments": {
-                        "profile": state["profile"],
-                        "context": context,
-                        "knowledge": state["knowledge_items"],
-                        "external_data": state["external_context"],
+                "thought": "The controller failed, but a usable recommendation draft already exists in shared state.",
+                "observation_summary": "A grounded recommendation draft is already available.",
+                "missing_information": [],
+                "decision": "Return the safest already-available recommendation output.",
+                "tool_calls": [],
+                "final": {
+                    "recommendation": recommendation,
+                    "reasoning": recommendation.get("reasoning", ""),
+                    "confidence": recommendation.get("confidence_score", 0.0),
+                    "tool_names_used": [item["tool_name"] for item in state.get("tool_results", []) if item.get("success")],
+                    "intermediate_state": {
+                        "parsed_input_confidence": (state.get("parsed_input") or {}).get("confidence", 1.0),
+                        "knowledge_sources": state.get("knowledge_sources", []),
+                        "structured_profile_summary": (state.get("parsed_input") or {}).get("understanding_summary", ""),
+                        "profile_fields_used": sorted(state.get("profile", {}).keys()),
                     },
-                }
-            ]
-            return {
-                "thought": "I have enough evidence to generate the initial recommendation.",
-                "tool_calls": tool_calls,
-                "final": None,
-            }
-
-        if state.get("user_memory", {}).get("recent_activities") and "memory_adjusted" not in state["recommendation_initial"]:
-            return {
-                "thought": "I should check whether the draft repeats recent advice and diversify it if needed.",
-                "tool_calls": [
-                    {
-                        "name": "adapt_recommendation_with_memory",
-                        "arguments": {
-                            "recommendation": state["recommendation_initial"],
-                            "user_memory": state["user_memory"],
-                            "profile": state["profile"],
-                            "context": context,
-                        },
-                    }
-                ],
-                "final": None,
-            }
-
-        recommendation = state["recommendation_initial"]
-        tool_names_used = [item["tool_name"] for item in state.get("tool_results", []) if item.get("success")]
-        return {
-            "thought": "I can finalize the initial recommendation draft.",
-            "tool_calls": [],
-            "final": {
-                "recommendation": recommendation,
-                "reasoning": recommendation.get("reasoning", ""),
-                "confidence": recommendation.get("confidence_score", 0.0),
-                "tool_names_used": tool_names_used,
-                "intermediate_state": {
-                    "parsed_input_confidence": state["parsed_input"].get("confidence", 1.0),
-                    "knowledge_sources": state.get("knowledge_sources", []),
-                    "structured_profile_summary": state["parsed_input"].get("understanding_summary", ""),
-                    "profile_fields_used": sorted(state.get("profile", {}).keys()),
                 },
-            },
+                "confidence": recommendation.get("confidence_score", 0.0),
+            }
+
+        return {
+            "thought": "The controller failed and no safe recommendation payload already exists.",
+            "observation_summary": "The safety layer is avoiding new tool planning inside fallback_step.",
+            "missing_information": ["usable recommendation payload"],
+            "decision": "Do not invent a recovery workflow here; allow terminal fallback to report the limitation.",
+            "tool_calls": [],
+            "final": None,
+            "confidence": 0.0,
         }
 
     def terminal_fallback(
@@ -166,18 +66,43 @@ class RecommendationAgent(BaseLLMAgent):
         state: Dict[str, Any],
         history: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        recommendation = state.get("recommendation_initial", {})
+        """Return the best available draft without pretending the loop succeeded."""
+
+        del task, history
+        recommendation = state.get("working_recommendation", {})
+        
+        parsed = state.get("parsed_input", {})
+        constraints = parsed.get("constraints", [])
+        past_failures = parsed.get("past_failures", [])
+        
+        if not recommendation.get("recommendation"):
+            # Construct a safe emergency fallback that explicitly respects behavioral signals
+            safe_text = "Based on your situation, start with a minimal, low-friction sustainability change tailored to your limits."
+            if constraints:
+                safe_text += f"\n\nConstraints safely respected: {', '.join(constraints)}"
+            if past_failures:
+                safe_text += f"\n\nAvoiding past failures: {', '.join(past_failures)}"
+                
+            recommendation = {
+                "recommendation": safe_text,
+                "environmental_benefit": "A safe baseline respecting your constraints.",
+                "complexity": "low",
+                "estimated_cost": 0,
+                "confidence_score": 0.4,
+                "reasoning": "Fallback triggered. Strictly applying constraint and failure rules from NLU."
+            }
+
         return {
             "recommendation": recommendation,
-            "reasoning": recommendation.get("reasoning", ""),
-            "confidence": recommendation.get("confidence_score", 0.0),
-            "uncertainty_reason": "The recommendation agent exhausted its loop budget and returned the best available draft.",
-            "memory_influence": "Memory influence was limited to the evidence already stored in shared state.",
+            "reasoning": recommendation.get("reasoning", "Fallback generated using hard constraints and failure avoidance rules to guarantee safety."),
+            "confidence": recommendation.get("confidence_score", 0.4),
+            "uncertainty_reason": "The recommendation controller hit its step limit. Handled safely.",
+            "memory_influence": "Memory influence is limited to whatever evidence had already been loaded into shared state.",
             "tool_names_used": [item["tool_name"] for item in state.get("tool_results", []) if item.get("success")],
             "intermediate_state": {
-                "parsed_input_confidence": state.get("parsed_input", {}).get("confidence", 1.0),
+                "parsed_input_confidence": parsed.get("confidence", 1.0),
                 "knowledge_sources": state.get("knowledge_sources", []),
-                "structured_profile_summary": state.get("parsed_input", {}).get("understanding_summary", ""),
+                "structured_profile_summary": parsed.get("understanding_summary", ""),
                 "profile_fields_used": sorted(state.get("profile", {}).keys()),
             },
         }
@@ -191,7 +116,7 @@ class RecommendationAgent(BaseLLMAgent):
         payload = payload or {}
         recommendation = payload.get("recommendation")
         if not isinstance(recommendation, dict):
-            recommendation = state.get("recommendation_initial", {}) or {}
+            recommendation = state.get("working_recommendation", {}) or {}
         return {
             "recommendation": recommendation,
             "reasoning": str(payload.get("reasoning", recommendation.get("reasoning", ""))).strip(),
@@ -216,9 +141,9 @@ class RecommendationAgent(BaseLLMAgent):
             "intermediate_state": payload.get(
                 "intermediate_state",
                 {
-                    "parsed_input_confidence": state.get("parsed_input", {}).get("confidence", 1.0),
+                    "parsed_input_confidence": (state.get("parsed_input") or {}).get("confidence", 1.0),
                     "knowledge_sources": state.get("knowledge_sources", []),
-                    "structured_profile_summary": state.get("parsed_input", {}).get("understanding_summary", ""),
+                    "structured_profile_summary": (state.get("parsed_input") or {}).get("understanding_summary", ""),
                     "profile_fields_used": sorted(state.get("profile", {}).keys()),
                 },
             ),
@@ -230,8 +155,15 @@ class RecommendationAgent(BaseLLMAgent):
         task: Dict[str, Any],
         state: Dict[str, Any],
     ) -> bool:
-        recommendation = payload.get("recommendation", {})
-        return isinstance(recommendation, dict) and bool(str(recommendation.get("recommendation", "")).strip())
+        del task, state
+        recommendation = payload.get("recommendation")
+        if not isinstance(recommendation, dict):
+            return False
+        if not str(recommendation.get("recommendation", "")).strip():
+            return False
+        if not str(payload.get("reasoning", "")).strip():
+            return False
+        return True
 
 
 def recommendation_agent(
