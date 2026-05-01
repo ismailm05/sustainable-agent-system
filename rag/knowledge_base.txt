@@ -1,21 +1,39 @@
-Mobility sustainability guidance:
-Public transport, walking, and cycling usually create lower per-person emissions than private car travel. Recommendations should stay realistic for the user's health, safety, commute distance, and local infrastructure.
+Mobility hierarchy guidance:
+Avoid assuming that the most sustainable transport mode is always realistic. Walking, cycling, carpooling, trip consolidation, and selective public-transport use should be compared against commute distance, weather, safety, schedule pressure, accessibility needs, and local infrastructure. A recommendation is stronger when it proposes the lowest-friction step that still reduces car dependence.
+
+Mobility partial-shift guidance:
+When a user dislikes or cannot rely on public transport, the system should not force a full modal switch. Better alternatives can include batching errands, replacing only one easy weekly trip, trying ride sharing, or choosing one short walkable segment instead of prescribing an unrealistic total change.
+
+Mobility route-evidence guidance:
+Walking or cycling recommendations require real route evidence. Distance, duration, and route mode availability should come from a routing tool rather than being guessed from a generic commute distance. If route evidence is missing, the system should prefer safer low-friction actions such as trip consolidation or carpooling.
 
 Weather-aware mobility guidance:
-During heavy rain or storms, biking and walking may become impractical or unsafe. In those situations, public transport, ride sharing, or combining trips can be better alternatives than recommending cycling.
+During heavy rain, strong wind, storms, or extreme heat, biking and walking may become impractical or unsafe. In those situations, carpooling, combining trips, or shifting only one feasible trip can be better recommendations than pushing cycling.
 
-Rural transport guidance:
-In rural or low-density areas, public transport may be limited or unavailable. Recommendations should acknowledge local access constraints and suggest carpooling, trip consolidation, or partial shifts toward lower-emission habits when full replacement is unrealistic.
+Urban versus low-density mobility guidance:
+In dense urban areas, transit, walking, and cycling are often more realistic. In rural or low-density contexts, public transport may be sparse or unreliable, so recommendations should acknowledge limited service and focus on partial improvements like shared rides and fewer solo trips.
 
-Household energy sustainability guidance:
-Reducing unnecessary electricity use, improving appliance efficiency, and shifting to renewable electricity where available can lower household emissions without requiring major lifestyle disruption.
+Household energy timing guidance:
+Energy recommendations should distinguish between reducing demand and shifting demand. When live grid carbon intensity is available, flexible loads such as laundry, dishwashing, charging, or backups can be moved toward lower-carbon periods. If grid data is unavailable, the system should avoid pretending it knows the best time window.
+
+Household comfort and budget guidance:
+Energy advice must remain realistic with respect to comfort, health, and budget. Small thermostat changes, standby reduction, and appliance scheduling are more credible when they explicitly mention tradeoffs and avoid overclaiming savings.
 
 Digital sustainability guidance:
-Streaming at HD instead of 4K can reduce data transfer and data-center energy demand while preserving a good user experience. Recommendations should balance environmental impact with user comfort and actual needs.
+Digital actions such as lowering stream resolution, disabling autoplay, delaying non-urgent downloads, or reducing background sync should be framed as complementary low-friction interventions. They should not be exaggerated as substitutes for larger transport or household energy changes.
+
+Evidence and retrieval guidance:
+Trusted retrieval should provide domain knowledge, while live tools should provide current context such as weather, routes, grid intensity, and current events. Recommendations are strongest when the system clearly separates retrieved facts, live observations, and model inference.
+
+Current-events guidance:
+News retrieval is only useful when recent events can materially change the recommendation, such as strikes, outages, traffic disruptions, major weather events, policy changes, or local safety alerts. Generic news searches should be avoided because they add noise instead of evidence.
 
 Accessibility and fairness guidance:
-Sustainability advice must respect accessibility needs, disability-related mobility constraints, and user safety. Recommendations should avoid one-size-fits-all prescriptions and explain tradeoffs clearly.
+Sustainability advice must respect accessibility needs, disability-related mobility constraints, safety, and autonomy. The system should avoid one-size-fits-all prescriptions and should not penalize users for constraints they cannot change.
+
+Behavior-change guidance:
+A good intervention is not just the greenest option but the one the user is most likely to adopt. The system should prefer measurable, realistic, and revisable next steps, then adapt later based on feedback about what actually worked.
 
 Explainability guidance:
-Good sustainability recommendations should cite the user's current behavior, the relevant external conditions, and trusted background knowledge so the person understands why the advice fits their situation.
+Good sustainability recommendations should cite the user's current behavior, the relevant external conditions, and trusted background knowledge so the person understands why the advice fits their situation and why other options were rejected.
 

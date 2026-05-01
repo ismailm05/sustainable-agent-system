@@ -1,4 +1,4 @@
-"""Tests for benchmark metrics and scenario generation."""
+"""Tests for scenario generation and evidence-grounded metrics."""
 
 from experiments.generate_scenarios import generate_scenarios
 from experiments.metrics import compute_single_run_metrics
@@ -11,19 +11,15 @@ def test_generate_scenarios_has_minimum_size() -> None:
 
 def test_compute_single_run_metrics_extracts_expected_fields() -> None:
     result = {
-        "recommendation_final": {
-            "recommendation": "Use public transport.",
-            "sustainability_score": 0.8,
-            "context_alignment_score": 0.9,
+        "decision_package": {
+            "best_action": {"id": "mobility_trip_batching", "sustainability_score": 0.8, "feasibility_score": 0.9},
+            "evidence_summary": ["Live weather was checked."],
+            "reasoning_summary": "The system selected the lowest-friction action.",
+            "next_feedback_question": "Did it work?",
+            "citations": [{"source": "OpenWeather", "title": "Weather", "url": "https://example.com"}],
         },
-        "ethical_assessment": {"severity": 1},
-        "explainability": {
-            "user_explanation": "Short explanation.",
-            "technical_trace": "Trace.",
-            "justification": "Because it is practical.",
-        },
-        "tool_calls": [{"tool_name": "generate_recommendation"}],
-        "log_record": {"session_id": "demo"},
+        "rejected_actions": [{"id": "mobility_bike_or_walk_trial"}],
+        "tool_calls": [{"tool_name": "fetch_weather"}],
         "execution_time_ms": 120.0,
     }
     metrics = compute_single_run_metrics(result)

@@ -1,7 +1,8 @@
-"""Local MCP-style server exposing one shared tool space to all agents."""
+"""Local MCP server exposing the evidence-grounded tool space."""
 
 from __future__ import annotations
 
+import argparse
 from functools import lru_cache
 from typing import Any, Dict
 
@@ -11,7 +12,7 @@ from mcp_server import tools
 
 
 class LocalMCPServer:
-    """Thin local server abstraction mirroring core MCP concepts."""
+    """Shared tool server with both local and MCP stdio interfaces."""
 
     def __init__(self, registry: MCPToolRegistry | None = None) -> None:
         self.registry = registry or build_default_registry()
@@ -19,146 +20,92 @@ class LocalMCPServer:
     def list_tools(self) -> list[Dict[str, Any]]:
         return self.registry.list_tools()
 
+    def list_tools_mcp(self, cursor: str | None = None) -> Dict[str, Any]:
+        return self.registry.list_mcp_tools(cursor=cursor)
+
     def call_tool(self, name: str, arguments: Dict[str, Any] | None = None) -> MCPResponse:
         return self.registry.call_tool(name, arguments or {})
 
+    def call_tool_mcp(self, name: str, arguments: Dict[str, Any] | None = None) -> Dict[str, Any]:
+        return self.registry.call_tool_mcp(name, arguments or {})
+
 
 def build_default_registry() -> MCPToolRegistry:
-    """Register the default sustainability tools."""
+    """Register the external-facing tools used by the research-grade system."""
 
     registry = MCPToolRegistry()
     registrations = [
         MCPTool(
-            name="normalize_user_profile",
-            description="Validate and normalize a user profile into the internal schema.",
-            handler=tools.normalize_user_profile,
-            tags=["profile", "validation"],
+            name="resolve_location",
+            description="Resolve a user-provided place name into latitude and longitude through the real OpenWeather geocoding API. Use this when later tools need coordinates.",
+            handler=tools.resolve_location,
+            tags=["geocoding", "external", "location"],
+        ),
+        MCPTool(
+            name="fetch_weather",
+            description="Fetch live local weather through the real OpenWeather API. Requires lat and lon; useful when temperature, wind, rain, comfort, or safety may affect an action.",
+            handler=tools.fetch_weather,
+            tags=["weather", "external"],
+        ),
+        MCPTool(
+            name="fetch_route_options",
+            description="Compare real route options through openrouteservice. Requires origin_lat, origin_lon, and destination_query; useful when a mobility recommendation depends on actual distance or duration.",
+            handler=tools.fetch_route_options,
+            tags=["routing", "mobility", "external"],
+        ),
+        MCPTool(
+            name="fetch_grid_carbon_intensity",
+            description="Fetch live electricity carbon intensity through Electricity Maps. Requires lat and lon; useful when timing electricity, home energy, EV charging, or digital-load actions depends on the current grid. Not useful for ordinary gasoline-car mobility choices such as carpooling, eco-driving, or avoiding public transport.",
+            handler=tools.fetch_grid_carbon_intensity,
+            tags=["energy", "external", "grid"],
+        ),
+        MCPTool(
+            name="fetch_news_briefs",
+            description="Fetch recent public reporting through NewsAPI. Requires a search query; useful when current events, prices, outages, disruptions, policy, traffic, or public reporting could change the recommendation.",
+            handler=tools.fetch_news_briefs,
+            tags=["news", "external", "web"],
+        ),
+        MCPTool(
+            name="retrieve_trusted_documents",
+            description="Retrieve trusted local evidence chunks from the curated sustainability corpus. Requires a query; useful for grounding recommendations in non-live domain knowledge before synthesis.",
+            handler=tools.retrieve_trusted_documents,
+            tags=["rag", "trusted-corpus", "knowledge"],
         ),
         MCPTool(
             name="compute_footprint",
-            description="Estimate the user's transport, digital, and energy footprint.",
+            description="Compute a deterministic baseline footprint for the normalized user profile.",
             handler=tools.compute_footprint,
-            tags=["scoring", "footprint"],
+            tags=["analysis", "profile"],
         ),
         MCPTool(
-            name="compute_sustainability_score",
-            description="Compute a sustainability score for a proposed activity or recommendation action.",
-            handler=tools.compute_sustainability_score,
-            tags=["scoring", "sustainability"],
+            name="build_candidate_actions",
+            description="Ask the LLM to generate and compare candidate sustainability actions directly from the gathered profile, parsed input, memory, trusted documents, and live evidence. Use this once enough evidence has been collected; it does not use a fixed catalog.",
+            handler=tools.build_candidate_actions,
+            tags=["planning", "ranking", "internal"],
         ),
         MCPTool(
-            name="geocode_location",
-            description="Resolve a place name into coordinates and country metadata using online geocoding with local fallbacks.",
-            handler=tools.geocode_location,
-            tags=["location", "external"],
-        ),
-        MCPTool(
-            name="collect_external_context",
-            description="Get local weather and transport context filtered for recommendation needs.",
-            handler=tools.collect_external_context,
-            tags=["weather", "transport", "context"],
-        ),
-        MCPTool(
-            name="get_knowledge_chunks",
-            description="Retrieve sustainability knowledge snippets and source ids for RAG grounding.",
-            handler=tools.get_knowledge_chunks,
-            tags=["rag", "knowledge"],
-        ),
-        MCPTool(
-            name="retrieve_knowledge",
-            description="Retrieve context-filtered sustainability knowledge only, without drafting or refining a recommendation.",
-            handler=tools.retrieve_knowledge,
-            tags=["rag", "knowledge"],
-        ),
-        MCPTool(
-            name="get_public_web_summary",
-            description="Fetch a short public web summary for a sustainability topic, with local fallbacks when offline.",
-            handler=tools.get_public_web_summary,
-            tags=["web", "knowledge", "external"],
-        ),
-        MCPTool(
-            name="evaluate_options",
-            description="Evaluate candidate sustainability actions from the available evidence without drafting the final recommendation text.",
-            handler=tools.evaluate_options,
-            tags=["recommendation", "analysis"],
-        ),
-        MCPTool(
-            name="generate_draft",
-            description="Turn an already-selected sustainability option into a structured recommendation draft.",
-            handler=tools.generate_draft,
-            tags=["recommendation", "drafting", "llm"],
-        ),
-        MCPTool(
-            name="refine_recommendation",
-            description="Finalize and enrich a recommendation draft with deterministic safety checks, scoring, and metadata.",
-            handler=tools.refine_recommendation,
-            tags=["recommendation", "revision", "validation"],
-        ),
-        MCPTool(
-            name="estimate_co2_savings",
-            description="Estimate weekly CO2 savings for a proposed behaviour change with explicit assumptions.",
-            handler=tools.estimate_co2_savings,
-            tags=["co2", "estimation"],
-        ),
-        MCPTool(
-            name="estimate_cost_impact",
-            description="Estimate likely monthly budget and comfort tradeoffs for a recommendation.",
-            handler=tools.estimate_cost_impact,
-            tags=["cost", "tradeoff"],
-        ),
-        MCPTool(
-            name="assess_ethics",
-            description="Check a recommendation for autonomy, accessibility, realism, context leakage, and explanation quality.",
-            handler=tools.assess_ethics,
-            tags=["ethics", "validation"],
-        ),
-        MCPTool(
-            name="llm_assess_ethics",
-            description="Use the LLM directly to critique a recommendation for ethics, accessibility, realism, and proportionality.",
-            handler=tools.llm_assess_ethics,
-            tags=["ethics", "llm"],
-        ),
-        MCPTool(
-            name="revise_recommendation",
-            description="Apply safe deterministic corrections when ethical review finds issues.",
-            handler=tools.revise_recommendation,
-            tags=["ethics", "revision"],
-        ),
-        MCPTool(
-            name="get_user_memory",
-            description="Load recent recommendation memory to avoid repetitive advice.",
-            handler=tools.get_user_memory,
+            name="load_user_memory",
+            description="Load persistent user decision and feedback history from Firebase Realtime Database.",
+            handler=tools.load_user_memory,
             tags=["memory"],
         ),
         MCPTool(
-            name="retrieve_user_memory",
-            description="Load persistent user memory for personalization and continuity across sessions.",
-            handler=tools.retrieve_user_memory,
-            tags=["memory"],
+            name="store_user_feedback",
+            description="Persist explicit user feedback on an action for future personalization.",
+            handler=tools.store_user_feedback,
+            tags=["memory", "feedback"],
         ),
         MCPTool(
-            name="adapt_recommendation_with_memory",
-            description="Revise a recommendation when recent memory shows the same advice was already given repeatedly.",
-            handler=tools.adapt_recommendation_with_memory,
-            tags=["memory", "revision"],
-        ),
-        MCPTool(
-            name="store_user_memory",
-            description="Store the latest recommendation in short-term memory for future sessions.",
-            handler=tools.store_user_memory,
-            tags=["memory", "logging"],
-        ),
-        MCPTool(
-            name="log_decision",
-            description="Persist a structured decision log for traceability and later analysis.",
-            handler=tools.log_decision,
+            name="log_decision_run",
+            description="Persist the final decision package for traceability and later analysis.",
+            handler=tools.log_decision_run,
             tags=["logging", "traceability"],
         ),
         MCPTool(
-            name="llm_generate_explanation",
-            description="Use the LLM to draft a concise user explanation and technical trace for the final recommendation.",
-            handler=tools.llm_generate_explanation,
-            tags=["explainability", "llm"],
+            name="log_evidence_record",
+            description="Persist evidence provenance records for auditability.",
+            handler=tools.log_evidence_record,
+            tags=["logging", "evidence", "traceability"],
         ),
     ]
     for registration in registrations:
@@ -174,5 +121,14 @@ def get_local_mcp_server() -> LocalMCPServer:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Local sustainability MCP server")
+    parser.add_argument("--stdio", action="store_true", help="Run a real MCP stdio JSON-RPC server.")
+    args = parser.parse_args()
+
     server = get_local_mcp_server()
-    print(f"Local MCP-style server ready with {len(server.list_tools())} tools.")
+    if args.stdio:
+        from mcp_server.protocol import StdioMCPProtocolServer
+
+        StdioMCPProtocolServer(server).run()
+    else:
+        print(f"Local MCP server ready with {len(server.list_tools())} tools.")

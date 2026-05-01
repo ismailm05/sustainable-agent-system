@@ -1,52 +1,71 @@
-# Agentic Sustainability Assistant
+# LLM-Driven Sustainability Agent
 
-This project is a demo-ready sustainable recommendation system for a final-year project. It now supports both:
+This project is a research-oriented sustainability agent system built around one strong LLM controller, dynamic tool selection from tool descriptions, real external APIs, trusted retrieval, LLM-generated recommendation synthesis, live action tracing in Streamlit, and Firebase Realtime Database persistence.
 
-- `baseline` mode: recommendation agent only
-- `multi_agent` mode: planner-led dynamic routing over recommendation, ethical, and explainability specialists with shared memory and MCP-style tools
+## What It Does
 
-## Current Architecture
+- uses an LLM controller to decide what evidence to gather next
+- shows the controller's tool calls and tool results live in Streamlit
+- resolves real locations through OpenWeather geocoding
+- fetches live weather from OpenWeather
+- compares mobility routes with openrouteservice when a destination is provided
+- fetches live electricity carbon intensity from Electricity Maps
+- fetches recent public reporting from NewsAPI
+- retrieves trusted local evidence from the curated RAG corpus
+- calls an internal LLM synthesis tool to generate and compare candidate actions after evidence collection
+- stores decision history, evidence provenance, and user feedback in Firebase Realtime Database
 
-- `orchestrator/`
-  - typed session state, planner decisions, dynamic execution loop, and safety fallbacks
-- `agents/`
-  - autonomous shared-tool LLM agents with JSON contracts and shared state
-- `mcp_server/`
-  - local MCP-style tool registry, metadata, and structured tool invocation
-- `mcp_client/`
-  - shared client used by all agents
-- `rag/`
-  - retriever plus a curated offline ingestion pipeline and structured JSONL corpus
-- `experiments/`
-  - scenario generation, metrics, and benchmark runner
+## Architecture
+
 - `app/`
-  - Streamlit UI with free-text input, jury mode, and comparison tab
+  - Streamlit live agent dashboard
+- `pipeline/`
+  - top-level orchestration and feedback entrypoints
+- `agents/`
+  - single LLM controller agent with dynamic tool calls
+- `mcp_server/`
+  - real external and internal tools exposed through one MCP-compatible gateway
+- `services/`
+  - LLM recommendation synthesis and decision-package assembly
+- `rag/`
+  - trusted local evidence store
 
-## What The System Does
+## Required Environment Variables
 
-- parses flexible natural-language input into a structured sustainability profile
-- dynamically plans the next action instead of following a fixed pipeline
-- dynamically chooses tools from one shared MCP-style registry
-- retrieves domain-aligned sustainability knowledge
-- generates a recommendation with Ollama/Mistral compatibility
-- critiques the recommendation with an ethical agent
-- revises weak or inaccessible advice when needed
-- explains the final result with user-facing and technical traces
-- retrieves and stores user memory for continuity across sessions
-- logs tool calls, timing, severity, and structured JSON payloads
-- maintains short-term working memory plus persistent long-term user memory
+Live external tools:
 
-## Key Demo Features
+- `OPENWEATHER_API_KEY`
+- `OPENROUTESERVICE_API_KEY`
+- `ELECTRICITYMAPS_API_KEY`
+- `NEWSAPI_API_KEY`
 
-- shared MCP tool space across all agents
-- LLM planner orchestrator with bounded dynamic routing
-- dynamic tool usage instead of one fixed tool per agent
-- RAG with curated trusted-source summaries
-- weather and transport context
-- CO2 savings and cost tradeoff estimates
-- jury mode with tool traces and JSON logs
-- baseline vs multi-agent comparison
-- benchmark pipeline for at least 50 scenarios
+LLM controller:
+
+- `OLLAMA_URL`
+- `OLLAMA_MODEL`
+- `OLLAMA_AGENT_MODEL`
+- `OLLAMA_TIMEOUT_SECONDS` optional, defaults to `90`
+
+Firebase Realtime Database:
+
+- `FIREBASE_DATABASE_URL`
+- `FIREBASE_SERVICE_ACCOUNT_PATH`
+
+Alternative to `FIREBASE_SERVICE_ACCOUNT_PATH`:
+
+- `FIREBASE_SERVICE_ACCOUNT_JSON`
+
+If `FIREBASE_SERVICE_ACCOUNT_PATH` is not set, the code also checks for a local `firebase-service-account.json` file in the project root.
+
+## Using a `.env` File
+
+You can keep all keys in a local `.env` file in the project root.
+
+1. Copy `.env.example` to `.env`
+2. Replace the placeholder values with your real keys
+3. Run the app normally
+
+The Streamlit app loads `.env` automatically on startup.
 
 ## Run
 
@@ -62,28 +81,16 @@ Run the UI:
 streamlit run app/streamlit_app.py
 ```
 
-Run the benchmark:
-
-```bash
-python experiments/run_benchmark.py
-```
-
 Run tests:
 
 ```bash
-pytest
+.venv\Scripts\python.exe -m pytest -q tests
 ```
 
-## Important Notes
+## Notes
 
-- Ollama is expected at `http://localhost:11434`
-- default generation model is `mistral`
-- if online weather is unavailable, the system falls back to a rule-based local weather context
-- the RAG ingestion pipeline is intentionally offline-first for demo reliability and academic defensibility
-
-## Suggested Next Steps
-
-- add richer local/open-data transport sources
-- refine agent prompts to reduce fallback frequency
-- expand benchmark reporting and export tables for the report
-- add more integration tests around jury mode and comparison metrics
+- The controller is intentionally LLM-driven. It is expected to fail fast if Ollama is unavailable instead of pretending to be agentic without an LLM.
+- The system does not fabricate fallback weather, news, route, or grid data.
+- Firebase Admin SDK setup for Realtime Database:
+  - https://firebase.google.com/docs/admin/setup
+  - https://firebase.google.com/docs/database/admin/start
