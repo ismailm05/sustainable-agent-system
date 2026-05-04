@@ -19,7 +19,7 @@ class RecommendationAgent:
 
     agent_name = "decision_agent"
     objective = "reason over state, call real tools dynamically, and finalize one grounded decision package"
-    max_steps = 8
+    max_steps = 4
     max_tool_repair_attempts = 3
     blocked_tools = {"store_user_feedback", "log_decision_run", "log_evidence_record"}
 

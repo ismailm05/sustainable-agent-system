@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import os
 from typing import Any, Callable, Dict
-from urllib import error, request
+
+
 
 
 def _env_float(name: str, default: float) -> float:
@@ -29,6 +30,9 @@ OLLAMA_AGENT_MODEL = os.getenv("OLLAMA_AGENT_MODEL", OLLAMA_MODEL)
 OLLAMA_TIMEOUT_SECONDS = _env_float("OLLAMA_TIMEOUT_SECONDS", _env_float("OLLAMA_TIMEOUT", 90.0))
 OLLAMA_JSON_MODE = os.getenv("OLLAMA_JSON_MODE", "true").strip().lower() not in {"0", "false", "no", "off"}
 
+# OLLAMA_NUM_CTX no longer used cuz Groq handles context
+# but kept for compatibility if switching back to Ollama
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "2048"))
 
 def _extract_json_object(text: Any) -> Dict[str, Any]:
     if isinstance(text, dict):
@@ -48,28 +52,41 @@ def _parse_ollama_response(raw_response: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _request_ollama(prompt: str, *, model: str) -> Dict[str, Any]:
-    request_payload: Dict[str, Any] = {"model": model, "prompt": prompt, "stream": False}
-    if OLLAMA_JSON_MODE:
-        request_payload["format"] = "json"
-    payload = json.dumps(request_payload).encode("utf-8")
-    req = request.Request(OLLAMA_URL, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with request.urlopen(req, timeout=OLLAMA_TIMEOUT_SECONDS) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except TimeoutError as exc:
-        raise LLMTimeoutError(
-            f"Ollama timed out after {OLLAMA_TIMEOUT_SECONDS:g}s while using model '{model}'. "
-            "Start or warm up Ollama, use a smaller/faster model, or increase OLLAMA_TIMEOUT_SECONDS in .env."
-        ) from exc
-    except error.URLError as exc:
-        if isinstance(exc.reason, TimeoutError):
-            raise LLMTimeoutError(
-                f"Ollama timed out after {OLLAMA_TIMEOUT_SECONDS:g}s while using model '{model}'. "
-                "Start or warm up Ollama, use a smaller/faster model, or increase OLLAMA_TIMEOUT_SECONDS in .env."
-            ) from exc
-        raise LLMRequestError(f"Could not reach Ollama at {OLLAMA_URL}: {exc}") from exc
-
-
+    import requests
+    import time
+    groq_api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not groq_api_key:
+        raise LLMRequestError("Missing GROQ_API_KEY in .env")
+    
+    for attempt in range(3):  # try 3 times
+        try:
+            response = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {groq_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.1,
+                },
+                timeout=60,
+            )
+            if response.status_code == 429:
+                wait = 30 * (attempt + 1)  # wait 30s, 60s, 90s
+                print(f"Rate limited. Waiting {wait}s before retry...")
+                time.sleep(wait)
+                continue
+            response.raise_for_status()
+            text = response.json()["choices"][0]["message"]["content"]
+            return {"response": text}
+        except Exception as exc:
+            if attempt == 2:  # last attempt
+                raise LLMRequestError(f"Groq API error: {exc}") from exc
+            time.sleep(30)
+    raise LLMRequestError("Groq API failed after 3 attempts")
+    
 def call_llm_json(
     prompt: str,
     *,
