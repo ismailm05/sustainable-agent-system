@@ -126,7 +126,7 @@ def interpret_user_input(raw_input: str, profile: Dict[str, Any]) -> Dict[str, A
         )
         # Normalize all list fields to string lists
         for key in ("goals", "constraints", "preferences", "behaviors", "past_failures", "contradictions", "risk_flags"):
-            result[key] = [str(item).strip() for item in result.get(key, []) if str(item).strip()]
+            result[key] = [_clean_signal(item) for item in result.get(key, []) if _clean_signal(item)]
         result["motivation_level"] = str(result.get("motivation_level", "medium")).strip().lower()
         if result["motivation_level"] not in {"low", "medium", "high"}:
             result["motivation_level"] = "medium"
@@ -134,3 +134,17 @@ def interpret_user_input(raw_input: str, profile: Dict[str, Any]) -> Dict[str, A
         return result
     except Exception:
         return dict(_EMPTY_INTERPRETATION)
+
+
+def _clean_signal(value: Any) -> str:
+    cleaned = str(value).strip()
+    lowered = cleaned.lower()
+    empty_markers = {
+        "none",
+        "n/a",
+        "not specified",
+        "not mentioned",
+        "no past failures mentioned",
+        "current habits and behaviors are not specified",
+    }
+    return "" if lowered in empty_markers else cleaned

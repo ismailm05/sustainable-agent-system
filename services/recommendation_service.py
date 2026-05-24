@@ -49,13 +49,41 @@ def build_candidate_actions(
             + "\n\nYour previous answer was invalid. Return ONLY one JSON object matching the required schema. "
             + "Do not add markdown or prose outside the JSON."
         )
-        package = call_llm_json(
-            repair_prompt,
-            validator=_validate_recommendation_package,
-            model=OLLAMA_AGENT_MODEL,
+        try:
+            package = call_llm_json(
+                repair_prompt,
+                validator=_validate_recommendation_package,
+                model=OLLAMA_AGENT_MODEL,
+            )
+        except Exception:
+            package = _fallback_recommendation_package(profile, parsed_input, context, evidence_bundle, memory)
+    if _has_rejection_memory(memory):
+        memory_review_prompt = (
+            prompt
+            + "\n\nReview the candidate package below against the user memory in the context package. "
+            + "If any candidate repeats or depends on a rejected action, a remembered failure, or a barrier in feedback notes, "
+            + "move it to `rejected_actions` and choose the strongest remaining candidate. "
+            + "Do not use canned alternatives; revise only from the provided profile, memory, and evidence. "
+            + "Return ONLY the corrected JSON object.\n\nCandidate package:\n"
+            + json.dumps(package, indent=2, ensure_ascii=True)
         )
+        try:
+            package = call_llm_json(
+                memory_review_prompt,
+                validator=_validate_recommendation_package,
+                model=OLLAMA_AGENT_MODEL,
+            )
+        except Exception:
+            pass
 
-    return _normalize_recommendation_package(package, evidence_bundle)
+    normalized = _normalize_recommendation_package(package, evidence_bundle)
+    if package.get("generation_mode") == "deterministic_fallback":
+        normalized["generation_mode"] = "deterministic_fallback"
+        normalized["reasoning_summary"] = normalized["reasoning_summary"] or (
+            "The LLM synthesis response was unusable, so the system produced a conservative grounded plan "
+            "from the saved profile, memory, footprint, and retrieved evidence."
+        )
+    return normalized
 
 
 def describe_ranking_evidence_plan(context: str, profile: Dict[str, Any]) -> Dict[str, Any]:
@@ -92,6 +120,8 @@ Important rules:
 - Every candidate must be grounded in at least one provided signal: profile, parsed_input, memory, trusted_documents, weather, route_options, grid_intensity, news_briefs, or footprint.
 - Prefer specific, realistic one-week actions over broad lifestyle slogans.
 - Penalize or reject ideas that conflict with hard constraints, accessibility needs, stated failures, safety, missing evidence, or rejected memory.
+- If memory says the user rejected an action, do not recommend the same action again under a new title.
+- If memory contains barrier notes or failure keywords, reject actions that depend on that barrier.
 - It is okay to produce fewer candidates when the evidence is thin, but produce at least two viable candidates whenever possible.
 - Scores must be numbers from 0.0 to 1.0. `total_score` should express the overall strength of the action.
 - Copy citations only from the evidence shown below. If no citation supports a claim, leave that candidate's `evidence_citations` empty and explain the uncertainty in `tradeoffs`.
@@ -174,6 +204,180 @@ def _validate_recommendation_package(payload: Dict[str, Any]) -> bool:
         if not str(candidate.get("summary", "")).strip():
             return False
     return True
+
+
+def _has_rejection_memory(memory: Dict[str, Any]) -> bool:
+    if not isinstance(memory, dict):
+        return False
+    if _string_list(memory.get("rejected_actions", [])):
+        return True
+    if _string_list(memory.get("failure_keywords", [])):
+        return True
+    for item in memory.get("feedback", []):
+        if isinstance(item, dict) and item.get("accepted") is False:
+            return True
+    return False
+
+
+def _fallback_recommendation_package(
+    profile: Dict[str, Any],
+    parsed_input: Dict[str, Any],
+    context: str,
+    evidence_bundle: Dict[str, Any],
+    memory: Dict[str, Any],
+) -> Dict[str, Any]:
+    citations = _collect_available_citations(evidence_bundle)
+    rejected_ids = set(_string_list(memory.get("rejected_actions", []))) if isinstance(memory, dict) else set()
+    fallback_templates = _fallback_templates_for_context(context, profile, evidence_bundle)
+    candidates = []
+    rejected_actions = []
+    for template in fallback_templates:
+        action = dict(template)
+        if action["id"] in rejected_ids:
+            rejected_actions.append(
+                {
+                    "id": action["id"],
+                    "title": action["title"],
+                    "summary": action["summary"],
+                    "rejection_reasons": ["This action was previously rejected in user feedback."],
+                    "evidence_citations": citations[:2],
+                }
+            )
+            continue
+        action["evidence_citations"] = citations[:2]
+        candidates.append(action)
+
+    if not candidates:
+        candidates = [_generic_fallback_action(profile, evidence_bundle, citations)]
+
+    return {
+        "candidate_actions": candidates,
+        "rejected_actions": rejected_actions,
+        "best_action": {"id": candidates[0]["id"]},
+        "fallback_action": {"id": candidates[1]["id"] if len(candidates) > 1 else candidates[0]["id"]},
+        "reasoning_summary": _fallback_reasoning(profile, parsed_input, evidence_bundle, memory),
+        "generation_mode": "deterministic_fallback",
+    }
+
+
+def _fallback_templates_for_context(
+    context: str,
+    profile: Dict[str, Any],
+    evidence_bundle: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    if str(context).strip().lower() == "mobility":
+        footprint = evidence_bundle.get("footprint", {}) if isinstance(evidence_bundle.get("footprint"), dict) else {}
+        weekly_transport = _non_negative_float(footprint.get("transport_kg_co2_per_week", 0.0))
+        return [
+            {
+                "id": "shared_ride_experiment",
+                "title": "Share one planned car trip this week",
+                "action_type": "shared_ride",
+                "summary": "Choose one trip to your destination or a regular errand and share the ride instead of driving alone.",
+                "rationale": (
+                    "This keeps the user's preference for personal transport while reducing solo-car emissions. "
+                    "It is a lower-friction alternative when public transport is disliked."
+                ),
+                "estimated_co2_kg_week": round(max(0.2, weekly_transport * 0.18), 2),
+                "effort_level": "medium",
+                "cost_delta": -1.0,
+                "comfort_risk": 0.25,
+                "impact_score": 0.58,
+                "feasibility_score": 0.72,
+                "comfort_score": 0.68,
+                "cost_score": 0.72,
+                "evidence_score": 0.68,
+                "memory_score": 0.76,
+                "current_context_score": 0.58,
+                "total_score": 0.675,
+                "implementation_steps": [
+                    "Pick one trip where timing is flexible.",
+                    "Ask one colleague, friend, or family member if the route overlaps.",
+                    "If nobody matches, keep this as the backup and use the eco-driving option.",
+                ],
+                "tradeoffs": ["This needs another person, so it may not work every week."],
+            },
+            {
+                "id": "eco_drive_one_week",
+                "title": "Eco-drive all car trips for one week",
+                "action_type": "eco_driving",
+                "summary": "Keep using the car, but drive smoothly, avoid unnecessary idling, and combine only naturally adjacent stops.",
+                "rationale": (
+                    "This avoids forcing a transport mode the user dislikes and still creates a realistic emissions reduction "
+                    "from existing car use."
+                ),
+                "estimated_co2_kg_week": round(max(0.1, weekly_transport * 0.08), 2),
+                "effort_level": "low",
+                "cost_delta": -0.5,
+                "comfort_risk": 0.08,
+                "impact_score": 0.38,
+                "feasibility_score": 0.9,
+                "comfort_score": 0.9,
+                "cost_score": 0.82,
+                "evidence_score": 0.62,
+                "memory_score": 0.72,
+                "current_context_score": 0.55,
+                "total_score": 0.698,
+                "implementation_steps": [
+                    "Leave five minutes earlier for the main trip.",
+                    "Accelerate and brake gradually.",
+                    "Turn the engine off during longer waits.",
+                ],
+                "tradeoffs": ["The impact is modest because it does not replace a car trip."],
+            },
+        ]
+    return [_generic_fallback_action(profile, evidence_bundle, _collect_available_citations(evidence_bundle))]
+
+
+def _generic_fallback_action(
+    profile: Dict[str, Any],
+    evidence_bundle: Dict[str, Any],
+    citations: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    del profile, evidence_bundle
+    return {
+        "id": "one_small_repeatable_change",
+        "title": "Choose one small repeatable change",
+        "action_type": "small_repeatable_change",
+        "summary": "Pick the easiest sustainability improvement you can repeat twice this week.",
+        "rationale": "A small repeatable action is safer than a large unsupported recommendation when synthesis evidence is limited.",
+        "estimated_co2_kg_week": 0.2,
+        "effort_level": "low",
+        "cost_delta": 0.0,
+        "comfort_risk": 0.1,
+        "impact_score": 0.35,
+        "feasibility_score": 0.85,
+        "comfort_score": 0.85,
+        "cost_score": 0.75,
+        "evidence_score": 0.45,
+        "memory_score": 0.6,
+        "current_context_score": 0.45,
+        "total_score": 0.614,
+        "implementation_steps": ["Choose one low-effort action.", "Repeat it twice this week.", "Report what blocked it."],
+        "tradeoffs": ["This is conservative because the LLM synthesis output was invalid."],
+        "evidence_citations": citations[:2],
+    }
+
+
+def _fallback_reasoning(
+    profile: Dict[str, Any],
+    parsed_input: Dict[str, Any],
+    evidence_bundle: Dict[str, Any],
+    memory: Dict[str, Any],
+) -> str:
+    parts = []
+    if profile.get("transport") == "car":
+        parts.append("The plan avoids forcing public transport and works within the user's current car-based routine.")
+    if memory.get("rejected_actions"):
+        parts.append("Previously rejected actions were skipped.")
+    if evidence_bundle.get("trusted_documents"):
+        parts.append("Trusted mobility evidence favored low-friction partial changes over unrealistic full mode switches.")
+    if evidence_bundle.get("footprint"):
+        parts.append("The footprint estimate was used to keep the expected impact realistic.")
+    constraints = parsed_input.get("constraints", []) if isinstance(parsed_input.get("constraints"), list) else []
+    if constraints:
+        parts.append("User constraints were considered: " + ", ".join(str(item) for item in constraints[:2]) + ".")
+    return " ".join(parts) or "The fallback plan was built from the available profile, memory, and evidence."
 
 
 def _normalize_recommendation_package(payload: Dict[str, Any], evidence_bundle: Dict[str, Any]) -> Dict[str, Any]:

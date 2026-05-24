@@ -33,6 +33,20 @@ def _merge_nlu_into_profile(profile: Dict[str, object], nlu: Dict[str, object]) 
     return merged
 
 
+def _merge_stored_profile(
+    stored_profile: Dict[str, object],
+    current_profile: Dict[str, object],
+) -> Dict[str, object]:
+    merged = dict(stored_profile or {})
+    for key, value in (current_profile or {}).items():
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        merged[key] = value
+    return merged
+
+
 def run_pipeline(
     profile: Dict[str, object],
     context: str,
@@ -46,19 +60,24 @@ def run_pipeline(
     raw_text = (raw_input or "").strip()
     client = LocalMCPClient()
     session = build_session_state(raw_text or f"{context} request", context, user_id=user_id)
+    stored_profile_response = tool_impl.load_user_profile(user_id=user_id)
+    stored_profile = stored_profile_response.get("profile", {})
+    if not isinstance(stored_profile, dict):
+        stored_profile = {}
+    effective_profile = _merge_stored_profile(stored_profile, profile)
 
-    parsed_input = tool_impl.build_structured_parsed_input(profile)
+    parsed_input = tool_impl.build_structured_parsed_input(effective_profile)
     if raw_text:
         if status_callback:
             status_callback("Interpreting your free-text input with the LLM...")
-        nlu = interpret_user_input(raw_text, profile)
+        nlu = interpret_user_input(raw_text, effective_profile)
         parsed_input.update(nlu)
         parsed_input["parsing_mode"] = "hybrid"
         if nlu.get("understanding_summary"):
             parsed_input["understanding_summary"] = nlu["understanding_summary"]
 
     normalized_profile = normalize_profile(_merge_nlu_into_profile(parsed_input["normalized_profile"], parsed_input))
-    normalized_profile["destination"] = str(profile.get("destination", "")).strip()
+    normalized_profile["destination"] = str(effective_profile.get("destination", "")).strip()
 
     if status_callback:
         status_callback("Starting the controller agent...")
@@ -102,6 +121,7 @@ def run_pipeline(
         parsed_input=parsed_input,
         decision_package=decision_package,
     )
+    profile_persistence = tool_impl.save_user_profile(user_id=user_id, profile=normalized_profile)
 
     execution_time_ms = round((time.perf_counter() - start) * 1000, 2)
     return PipelineResult(
@@ -117,7 +137,11 @@ def run_pipeline(
         tool_calls=state.get("tool_results", []),
         pipeline_trace=agent_result["trace"].get("step_history", []),
         execution_time_ms=execution_time_ms,
-    ).to_dict() | {"agent_trace": agent_result["trace"]}
+    ).to_dict() | {
+        "agent_trace": agent_result["trace"],
+        "stored_profile_loaded": bool(stored_profile),
+        "profile_persistence": profile_persistence,
+    }
 
 
 def store_feedback(
@@ -137,3 +161,14 @@ def store_feedback(
         difficulty_score=difficulty_score,
         outcome_summary=outcome_summary,
     )
+
+
+def load_profile(user_id: str) -> Dict[str, object]:
+    response = tool_impl.load_user_profile(user_id=user_id)
+    profile = response.get("profile", {})
+    return profile if isinstance(profile, dict) else {}
+
+
+def load_memory(user_id: str) -> Dict[str, object]:
+    response = tool_impl.load_user_memory(user_id=user_id)
+    return response if isinstance(response, dict) else {}

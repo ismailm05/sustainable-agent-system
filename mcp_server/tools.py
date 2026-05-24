@@ -27,8 +27,10 @@ from .toolkit.llm import (
 )
 from .toolkit.memory import (
     load_user_memory,
+    load_user_profile,
     log_decision_run,
     log_evidence_record,
+    save_user_profile,
     store_user_feedback,
 )
 from .toolkit.profile import (
@@ -66,10 +68,12 @@ __all__ = [
     "fetch_route_options",
     "fetch_weather",
     "load_user_memory",
+    "load_user_profile",
     "log_decision_run",
     "log_evidence_record",
     "normalize_user_profile",
     "resolve_location",
     "retrieve_trusted_documents",
+    "save_user_profile",
     "store_user_feedback",
 ]

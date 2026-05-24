@@ -430,6 +430,8 @@ Remaining steps: {remaining_steps}
 
     def _tool_status(self, tool: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
         tool_name = str(tool.get("name", "")).strip()
+        if tool_name == "build_candidate_actions" and not self._memory_available_or_attempted(state):
+            return {"status": "memory_not_checked", "missing_inputs": []}
         if self._tool_already_satisfied(tool_name, state):
             return {"status": "already_satisfied", "missing_inputs": []}
         if self._tool_failed_structurally(tool_name, state):
@@ -461,6 +463,8 @@ Remaining steps: {remaining_steps}
     def _should_force_synthesis(self, state: Dict[str, Any], remaining_steps: int) -> bool:
         if state.get("ranking") or not self._has_synthesis_evidence(state):
             return False
+        if not self._memory_available_or_attempted(state):
+            return False
         allowed_tools = {tool["name"] for tool in self._tools_for_state(state)}
         if "build_candidate_actions" not in allowed_tools:
             return False
@@ -481,12 +485,31 @@ Remaining steps: {remaining_steps}
         }
 
     def _has_synthesis_evidence(self, state: Dict[str, Any]) -> bool:
+        if not self._memory_available_or_attempted(state):
+            return False
         available = self._available_evidence_keys(state)
         contextual_evidence = available - {"location"}
         if "trusted_documents" in available:
             return True
         trusted_docs_unavailable = self._tool_failed_structurally("retrieve_trusted_documents", state)
         return trusted_docs_unavailable and bool(contextual_evidence)
+
+    def _should_load_memory_first(self, state: Dict[str, Any]) -> bool:
+        if state.get("ranking") or self._memory_available_or_attempted(state):
+            return False
+        tool = self.tool_index.get("load_user_memory")
+        if not tool:
+            return False
+        status = self._tool_status(tool, state)
+        return status["status"] == "ready"
+
+    def _memory_available_or_attempted(self, state: Dict[str, Any]) -> bool:
+        if "load_user_memory" not in self.tool_index:
+            return True
+        memory = state.get("memory", {})
+        if isinstance(memory, dict) and memory:
+            return True
+        return any(str(item.get("tool_name", "")).strip() == "load_user_memory" for item in state.get("tool_results", []))
 
     def _same_tool_call_already_attempted(self, tool_name: str, arguments: Dict[str, Any], state: Dict[str, Any]) -> bool:
         signature = self._tool_signature(tool_name, arguments)
@@ -559,6 +582,19 @@ Remaining steps: {remaining_steps}
         return " ".join(parts).lower()
 
     def _controller_step(self, state: Dict[str, Any], history: List[Dict[str, Any]], *, remaining_steps: int) -> Dict[str, Any]:
+        if self._should_load_memory_first(state):
+            return {
+                "thought": "The agent needs prior feedback before synthesis so it can avoid actions the user already rejected.",
+                "decision": "call_tool",
+                "tool_name": "load_user_memory",
+                "arguments": {},
+                "reason": "Persistent memory can contain rejected actions and barriers that should change the recommendation.",
+                "selected_action_id": "",
+                "final_reasoning_summary": "",
+                "next_feedback_question": "",
+                "confidence": 0.72,
+            }
+
         prompt = self._prompt_for_step(state, history, remaining_steps=remaining_steps)
         try:
             step = call_llm_json(

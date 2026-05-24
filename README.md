@@ -1,6 +1,6 @@
 # LLM-Driven Sustainability Agent
 
-This project is a research-oriented sustainability agent system built around one strong LLM controller, dynamic tool selection from tool descriptions, real external APIs, trusted retrieval, LLM-generated recommendation synthesis, live action tracing in Streamlit, and Firebase Realtime Database persistence.
+This project is a sustainability agent system built around one strong LLM controller, dynamic tool selection from tool descriptions, real external APIs, trusted retrieval, LLM-generated recommendation synthesis, live action tracing in Streamlit, and Firebase Realtime Database persistence.
 
 ## What It Does
 

@@ -37,3 +37,39 @@ A good intervention is not just the greenest option but the one the user is most
 Explainability guidance:
 Good sustainability recommendations should cite the user's current behavior, the relevant external conditions, and trusted background knowledge so the person understands why the advice fits their situation and why other options were rejected.
 
+Personalization memory guidance:
+The system should transform feedback into future constraints. If the user says an action was too hard, the next recommendation should become smaller, easier, and less dependent on planning. If the user says an action was not relevant, the next recommendation should change category rather than reword the same idea.
+
+Personal sustainability DNA guidance:
+A user profile can be summarized as a change style. Examples include low-friction changer, careful experimenter, car-compatible planner, comfort-sensitive user, budget-sensitive user, and high-impact seeker. This summary should guide tone and recommendation difficulty.
+
+Weekly plan guidance:
+A strong plan should not only name one recommendation. It should include a main action, a backup action, and a tiny version. The tiny version protects the habit loop when the user is busy or tired.
+
+Car-compatible mobility guidance:
+For a user who currently drives and dislikes public transport, recommendations should first look for car-compatible reductions such as shared rides, eco-driving, peak-time avoidance, one replaced short trip, or naturally combined errands. The system should not pretend these have the same impact as full modal shift, but they may be more adoptable.
+
+Destination-aware mobility guidance:
+When a user provides a destination, route evidence is important. A recommendation involving walking, cycling, transit, or shared travel is stronger when it uses distance and duration from a route tool. Without route evidence, the system should prefer conservative alternatives and explain the uncertainty.
+
+Local Tunis-area mobility guidance:
+In Tunis, Ariana, La Marsa, and nearby areas, heat, congestion, parking, route distance, and public transport reliability can strongly affect feasibility. Recommendations should be sensitive to local context instead of applying generic urban sustainability advice.
+
+Coordination barrier guidance:
+Actions that require another person, such as carpooling or shared rides, can fail because of schedule mismatch or social friction. If the user has rejected coordination-heavy actions, suggest solo actions such as eco-driving, avoiding idling, or changing the timing of one trip.
+
+Planning barrier guidance:
+Trip batching and errand consolidation can fail if they require too much planning. If planning is a barrier, the system should offer a simpler version such as combining only two naturally adjacent stops or choosing one already planned trip to optimize.
+
+Comfort-sensitive recommendation guidance:
+If comfort preference is medium or high, avoid recommendations that create large discomfort unless the user explicitly asks for higher impact. Comfort-aware sustainability advice is more likely to be repeated.
+
+Budget-sensitive recommendation guidance:
+For budget-sensitive users, prioritize actions with no upfront cost or possible savings. Avoid recommendations that require buying equipment unless the user asks for investment options.
+
+High-impact mode guidance:
+When the user explicitly asks for higher impact, the system may suggest more effortful actions, but it should still include a fallback and tiny version. High impact should not override hard constraints or remembered failures.
+
+Recommendation quality checklist:
+Before selecting a final action, check whether it fits the user profile, avoids rejected actions, uses relevant evidence, has realistic effort, includes a fallback, includes a tiny version, and explains tradeoffs honestly.
+
