@@ -1,0 +1,174 @@
+[
+  {
+    "id": "ademe_mobility",
+    "title": "ADEME mobility guidance",
+    "source": "ADEME curated summary",
+    "domain": "mobility",
+    "content": "Favouring public transport, walking, cycling, and carpooling usually lowers per-person emissions compared with solo car travel. Recommendations should remain realistic with respect to weather, distance, safety, and accessibility.||When full modal shift is unrealistic, partial changes such as combining errands, sharing rides, or replacing only the easiest weekly trip still provide measurable benefits."
+  },
+  {
+    "id": "mobility_route_evidence",
+    "title": "Mobility route evidence guidance",
+    "source": "Curated mobility methodology summary",
+    "domain": "mobility",
+    "content": "Walking or cycling recommendations should be supported by real routing evidence such as distance and duration for foot or bike modes. If route evidence is unavailable, the system should prefer lower-risk alternatives such as trip consolidation or carpooling rather than guessing feasibility from generic commute distance."
+  },
+  {
+    "id": "mobility_weather",
+    "title": "Weather-aware mobility guidance",
+    "source": "Curated mobility methodology summary",
+    "domain": "mobility",
+    "content": "Heat, storms, rain, and strong wind can materially change whether walking or cycling is realistic. When weather is unfavorable, the system should explain why it avoided active mobility and suggest more feasible partial changes instead."
+  },
+  {
+    "id": "mobility_behavior_change",
+    "title": "Behavior-change mobility guidance",
+    "source": "Curated behavior-change summary",
+    "domain": "mobility",
+    "content": "For users who dislike public transport or have low willingness to change, the best intervention is often the lowest-friction sustainable action rather than the theoretically greenest action. Trip batching, ride sharing, and one-trip experiments can be more adoptable than forcing a full modal switch."
+  },
+  {
+    "id": "ipcc_energy",
+    "title": "IPCC household energy guidance",
+    "source": "IPCC curated summary",
+    "domain": "energy",
+    "content": "Household demand can be reduced through efficient cooling and heating, reducing standby loads, and prioritising efficient appliances.||Behavioural recommendations should acknowledge comfort, budget constraints, and rebound effects rather than assuming users can change everything at once."
+  },
+  {
+    "id": "energy_grid_timing",
+    "title": "Grid-aware energy guidance",
+    "source": "Curated energy methodology summary",
+    "domain": "energy",
+    "content": "When live grid carbon intensity is available, flexible electrical loads can be shifted toward lower-carbon periods. If no live grid signal exists, the system should avoid claiming that one hour is cleaner than another."
+  },
+  {
+    "id": "energy_realism",
+    "title": "Energy realism guidance",
+    "source": "Curated energy methodology summary",
+    "domain": "energy",
+    "content": "Thermostat and appliance recommendations should be small, reversible, and comfort-aware. Advice that ignores safety, health, or budget is less trustworthy and less likely to be adopted."
+  },
+  {
+    "id": "digital_efficiency",
+    "title": "Digital efficiency guidance",
+    "source": "Official digital sobriety curated summary",
+    "domain": "digital",
+    "content": "Streaming at lower resolution when higher quality is unnecessary can reduce network and device energy demand.||Recommendations should avoid overstating digital savings and should frame them as low-friction actions that complement larger sustainability changes."
+  },
+  {
+    "id": "digital_grid",
+    "title": "Digital timing guidance",
+    "source": "Curated digital methodology summary",
+    "domain": "digital",
+    "content": "If live grid carbon intensity is available, heavy digital loads such as backups, downloads, and long streaming sessions can be shifted toward cleaner periods. Without live grid evidence, digital timing recommendations should remain tentative."
+  },
+  {
+    "id": "ethics_accessibility",
+    "title": "Ethics and accessibility guidance",
+    "source": "Accessibility and AI ethics curated summary",
+    "domain": "general",
+    "content": "Sustainability advice should preserve autonomy, remain non-coercive, and respect accessibility constraints.||Advice is stronger when it explains tradeoffs, stays proportionate, and avoids recommending actions that users cannot reasonably perform."
+  },
+  {
+    "id": "evidence_method",
+    "title": "Evidence-grounding guidance",
+    "source": "Curated agent methodology summary",
+    "domain": "general",
+    "content": "A strong recommendation distinguishes between trusted background knowledge, live tool evidence, and model inference. News retrieval should only be used when recent events can materially change the recommendation, such as strikes, outages, traffic disruption, or severe weather."
+  },
+  {
+    "id": "tunisia_mobility_context",
+    "title": "Tunis-area mobility context",
+    "source": "Curated local mobility context",
+    "domain": "mobility",
+    "content": "For users around Tunis, Ariana, La Marsa, Manouba, or similar urban areas, mobility recommendations should consider car dependency, variable public transport reliability, heat, congestion, parking, and route-specific feasibility. If a destination is provided, route evidence should be preferred before recommending walking, cycling, or a modal shift."
+  },
+  {
+    "id": "tunisia_mobility_context",
+    "title": "Ariana to coastal destination guidance",
+    "source": "Curated local mobility context",
+    "domain": "mobility",
+    "content": "When a user travels from Ariana toward destinations such as La Marsa, recommendations should not assume walking or cycling is realistic without route distance and duration. Lower-risk options include sharing one planned car trip, eco-driving, avoiding peak congestion, or combining a coastal trip with another necessary errand.",
+    "first_chunk": 2
+  },
+  {
+    "id": "mobility_destination_required_evidence",
+    "title": "Destination-aware mobility evidence",
+    "source": "Curated mobility methodology summary",
+    "domain": "mobility",
+    "content": "If a mobility user provides a destination, the recommendation quality improves when the system checks route options before suggesting active mobility, public transport experiments, or ride sharing. Without route evidence, the system should explicitly state uncertainty and choose conservative car-compatible reductions."
+  },
+  {
+    "id": "car_compatible_reduction",
+    "title": "Car-compatible carbon reduction",
+    "source": "Curated behavior-change summary",
+    "domain": "mobility",
+    "content": "For users who prefer personal transport or reject public transport, good first actions can reduce emissions without removing the car entirely. Examples include one shared ride, smooth eco-driving for one week, avoiding unnecessary idling, leaving earlier to reduce stop-and-go driving, and choosing one naturally combined trip rather than a complex batching plan."
+  },
+  {
+    "id": "car_compatible_reduction",
+    "title": "Eco-driving feasibility guidance",
+    "source": "Curated mobility methodology summary",
+    "domain": "mobility",
+    "content": "Eco-driving has modest impact but high feasibility for car-dependent users. It is especially appropriate when the user rejected planning-heavy actions or dislikes public transport. The system should present it honestly as a small improvement, not as equivalent to replacing car trips.",
+    "first_chunk": 2
+  },
+  {
+    "id": "feedback_barrier",
+    "title": "Feedback barrier interpretation",
+    "source": "Curated personalization methodology summary",
+    "domain": "general",
+    "content": "When feedback says an action was too hard, the next recommendation should infer the barrier category before repeating similar advice. Planning-heavy actions, coordination-heavy actions, cost-heavy actions, time-heavy actions, and weather-sensitive actions should be treated differently. Avoiding only the exact action ID is weaker than avoiding the underlying barrier."
+  },
+  {
+    "id": "feedback_barrier",
+    "title": "Rejected action memory guidance",
+    "source": "Curated personalization methodology summary",
+    "domain": "general",
+    "content": "If a user rejected an action, the next plan should explicitly avoid repeating it under a new title. The agent should tell the user it remembered the rejection and should offer a smaller or structurally different alternative.",
+    "first_chunk": 2
+  },
+  {
+    "id": "habit_formation",
+    "title": "Habit formation guidance",
+    "source": "Curated behavior-change summary",
+    "domain": "general",
+    "content": "Sustainable behavior change is more likely when the action is specific, time-bounded, easy to repeat, and connected to an existing routine. A good weekly plan includes a main action, a backup action, and a tiny version for low-energy days."
+  },
+  {
+    "id": "habit_formation",
+    "title": "Failure recovery guidance",
+    "source": "Curated behavior-change summary",
+    "domain": "general",
+    "content": "Failure should be treated as personalization data rather than blame. If a user does not complete a recommendation, the system should ask what blocked it, reduce the difficulty of the next action, and avoid moralizing language.",
+    "first_chunk": 2
+  },
+  {
+    "id": "recommendation_filter",
+    "title": "Recommendation rejection criteria",
+    "source": "Curated recommendation quality summary",
+    "domain": "general",
+    "content": "Reject or downgrade a candidate action if it repeats rejected memory, violates a hard constraint, requires missing route evidence, depends on another person when coordination was a barrier, creates high comfort risk for a comfort-sensitive user, or claims live facts without tool evidence."
+  },
+  {
+    "id": "recommendation_scoring",
+    "title": "Recommendation scoring guidance",
+    "source": "Curated recommendation quality summary",
+    "domain": "general",
+    "content": "Ranking should prioritize feasibility and personal fit before theoretical impact. A useful scoring balance is feasibility, memory fit, impact, comfort, cost, and evidence strength. High-impact actions should not win if they are unlikely to be adopted."
+  },
+  {
+    "id": "energy_tunisia_cooling",
+    "title": "Warm-climate household energy guidance",
+    "source": "Curated local energy context",
+    "domain": "energy",
+    "content": "In warm climates, cooling comfort is a major constraint. Energy recommendations should avoid unsafe or uncomfortable cooling cuts. Better actions include shading, fan-first cooling when comfortable, cleaning filters, reducing standby loads, and shifting flexible appliance use when grid evidence supports it."
+  },
+  {
+    "id": "digital_low_friction",
+    "title": "Low-friction digital sustainability",
+    "source": "Curated digital behavior summary",
+    "domain": "digital",
+    "content": "Digital sustainability actions work best when they are invisible or nearly effortless, such as defaulting to HD instead of 4K when quality does not matter, disabling autoplay, batching cloud backups, or reducing background sync. The system should avoid presenting digital changes as the main climate action for car-dependent users."
+  }
+]

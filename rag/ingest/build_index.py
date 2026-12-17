@@ -15,7 +15,7 @@ def build_structured_corpus() -> Path:
     chunks = clean_and_chunk_sources(load_curated_sources())
     output_path = Path(__file__).resolve().parent.parent / "knowledge_chunks.jsonl"
     output_path.write_text(
-        "\n".join(json.dumps(chunk, ensure_ascii=True) for chunk in chunks),
+        "\n".join(json.dumps(chunk, ensure_ascii=True) for chunk in chunks) + "\n",
         encoding="utf-8",
     )
     return output_path

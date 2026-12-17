@@ -12,7 +12,7 @@ def clean_and_chunk_sources(sources: List[Dict[str, Any]]) -> List[Dict[str, Any
     for source in sources:
         body = " ".join(str(source.get("content", "")).split())
         paragraphs = [part.strip() for part in body.split("||") if part.strip()]
-        for index, paragraph in enumerate(paragraphs, start=1):
+        for index, paragraph in enumerate(paragraphs, start=source.get("first_chunk", 1)):
             chunks.append(
                 {
                     "id": f"{source['id']}_chunk_{index}",

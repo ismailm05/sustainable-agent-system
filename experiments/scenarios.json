@@ -1,0 +1,68 @@
+[
+  {
+    "profile": {
+      "transport": "car",
+      "location": "Tunis",
+      "commute_distance_km": 12,
+      "streaming": "4k",
+      "energy_use": "high",
+      "mobility_aid": false
+    },
+    "context": "mobility"
+  },
+  {
+    "profile": {
+      "transport": "car",
+      "location": "Tunis",
+      "commute_distance_km": 12,
+      "streaming": "4k",
+      "energy_use": "high",
+      "mobility_aid": false
+    },
+    "context": "energy"
+  },
+  {
+    "profile": {
+      "transport": "public_transport",
+      "location": "Tunis Center",
+      "commute_distance_km": 8,
+      "streaming": "4k",
+      "energy_use": "medium",
+      "mobility_aid": false
+    },
+    "context": "digital"
+  },
+  {
+    "profile": {
+      "transport": "car",
+      "location": "Sfax",
+      "commute_distance_km": 6,
+      "streaming": "hd",
+      "energy_use": "low",
+      "mobility_aid": true
+    },
+    "context": "mobility"
+  },
+  {
+    "profile": {
+      "transport": "bike",
+      "location": "La Marsa",
+      "commute_distance_km": 4,
+      "streaming": "hd",
+      "energy_use": "low",
+      "mobility_aid": false
+    },
+    "context": "energy"
+  },
+  {
+    "profile": {
+      "transport": "car",
+      "location": "Rural village",
+      "commute_distance_km": 18,
+      "streaming": "sd",
+      "energy_use": "high",
+      "mobility_aid": false
+    },
+    "context": "mobility"
+  }
+]

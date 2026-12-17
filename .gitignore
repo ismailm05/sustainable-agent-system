@@ -14,9 +14,17 @@ env/
 # Logs
 logs/
 *.json
+!/experiments/scenarios.json
+!/rag/ingest/trusted_sources.json
 data/
 firebase-service-account.json
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Streamlit
 .streamlit/
